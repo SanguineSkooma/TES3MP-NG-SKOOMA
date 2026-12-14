@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "../mwmechanics/aisetting.hpp"
 #include <components/settings/values.hpp>
 #include <components/misc/resourcehelpers.hpp>
@@ -5,6 +6,7 @@
 #include <components/openmw-mp/Utils.hpp>
 
 #include "../mwbase/environment.hpp"
+#include "../mwbase/mechanicsmanager.hpp"
 #include "../mwbase/soundmanager.hpp"
 #include "../mwbase/windowmanager.hpp"
 
@@ -213,11 +215,52 @@ void DedicatedActor::setEquipment()
 
 void DedicatedActor::setAi()
 {
+    if (aiAction == mwmp::BaseActorList::SET_AI_SETTING || aiAction == mwmp::BaseActorList::STOP_COMBAT)
+    {
+        applyAiPackage(ptr, *this);
+        return;
+    }
+    ptr.getClass().getCreatureStats(ptr).setAiSetting(MWMechanics::AiSetting::Fight, 0);
+    applyAiPackage(ptr, *this);
+}
+
+/*
+    tes3mp change (major): also used by the client that simulates the actor (see Cell::readAi), so AI started by
+    another player's script takes effect where the actor actually moves
+*/
+void DedicatedActor::applyAiPackage(const MWWorld::Ptr& ptr, const BaseActor& actor)
+{
+    const unsigned int aiAction = actor.aiAction;
+    const unsigned int aiDistance = actor.aiDistance;
+    const unsigned int aiDuration = actor.aiDuration;
+    const bool aiShouldRepeat = actor.aiShouldRepeat;
+    const ESM::Position& aiCoordinates = actor.aiCoordinates;
+    const bool hasAiTarget = actor.hasAiTarget;
+    const mwmp::Target& aiTarget = actor.aiTarget;
     MWMechanics::CreatureStats *ptrCreatureStats = &ptr.getClass().getCreatureStats(ptr);
-    ptrCreatureStats->setAiSetting(MWMechanics::AiSetting::Fight, 0);
 
     LOG_APPEND(TimedLog::LOG_VERBOSE, "- actor cellRef: %s %i-%i",
         ptr.getCellRef().getRefId().serializeText().c_str(), ptr.getCellRef().getMpRefNumIndex(), ptr.getCellRef().getMpNum());
+
+    // tes3mp addition: an AI setting changed by another player's script
+    if (aiAction == mwmp::BaseActorList::SET_AI_SETTING)
+    {
+        if (aiDistance <= static_cast<unsigned int>(MWMechanics::AiSetting::Alarm))
+        {
+            const auto setting = static_cast<MWMechanics::AiSetting>(aiDistance);
+            const int value = static_cast<int>(std::min(aiDuration, 100u));
+            ptrCreatureStats->setAiSetting(setting, value);
+            ptr.getClass().setBaseAISetting(ptr.getCellRef().getRefId(), setting, value);
+        }
+        return;
+    }
+
+    // tes3mp addition: StopCombat from another player's script
+    if (aiAction == mwmp::BaseActorList::STOP_COMBAT)
+    {
+        MWBase::Environment::get().getMechanicsManager()->stopCombat(ptr);
+        return;
+    }
 
     if (aiAction == mwmp::BaseActorList::CANCEL)
     {

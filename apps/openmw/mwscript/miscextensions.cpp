@@ -467,10 +467,13 @@ namespace MWScript
                 */
                 if (ScriptController::isSending())
                 {
-                    if (ptr.getCellRef().getLockLevel() != lockLevel)
+                    // An unlocked object keeps its old level as a negative number: a bare Lock locks it again at
+                    // that level, which is a change too
+                    const int mpLevel = std::abs(lockLevel);
+                    if (!ptr.getCellRef().isLocked() || ptr.getCellRef().getLockLevel() != mpLevel)
                     {
                         mwmp::ObjectList* objectList = ScriptController::prepareObjectList(runtime);
-                        objectList->addObjectLock(ptr, lockLevel);
+                        objectList->addObjectLock(ptr, mpLevel);
                         objectList->sendObjectLock();
                     }
                     return;

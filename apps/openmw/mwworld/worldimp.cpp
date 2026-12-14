@@ -3202,7 +3202,23 @@ namespace MWWorld
             if (casterIsPlayer)
                 target = getFocusObject();
 
-            if (target.isEmpty() || !target.getClass().hasToolTip(target))
+            /*
+                Start of tes3mp addition
+
+                Another client's cast hits what it hit there, see MechanicsHelper::setReceivedCastTarget
+            */
+            bool mpReceivedTarget = false;
+            if (mwmp::Main::isInitialized() && MechanicsHelper::isNetworkDriven(actor))
+            {
+                // Clients before 0.51.6 send no target; their casts still guess it here
+                target = MechanicsHelper::takeReceivedCastTarget(actor);
+                mpReceivedTarget = !target.isEmpty();
+            }
+            /*
+                End of tes3mp addition
+            */
+
+            if (!mpReceivedTarget && (target.isEmpty() || !target.getClass().hasToolTip(target)))
             {
                 // For actor targets, we want to use melee hit contact.
                 // This is to give a slight tolerance for errors, especially with creatures like the Skeleton that would
@@ -3251,6 +3267,13 @@ namespace MWWorld
 
         const ESM::RefId& selectedSpell = stats.getSpells().getSelectedSpell();
 
+        // tes3mp addition: other clients get the actor this cast is aimed at
+        if (mwmp::Main::isInitialized() && !scriptedSpell && !selectedSpell.empty())
+        {
+            if (mwmp::Cast* localCast = MechanicsHelper::getLocalCast(actor))
+                MechanicsHelper::assignCastTarget(localCast, target);
+        }
+
         MWMechanics::CastSpell cast(actor, target, false, scriptedSpell);
         cast.mHitPosition = hitPosition;
 
@@ -3283,6 +3306,7 @@ namespace MWWorld
                     localCast->type = mwmp::Cast::ITEM;
                     localCast->itemId = itemPtr.getCellRef().getRefId().serializeText();
                     localCast->shouldSend = true;
+                    MechanicsHelper::assignCastTarget(localCast, target);
                 }
                 /*
                     End of tes3mp addition

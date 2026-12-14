@@ -195,7 +195,9 @@ namespace MWLua
         // Starts (or restarts, when this client gains or loses the Lua world authority) the global scripts that run
         // on this client. `authorityState` is the saved state of authority mode scripts, from the server.
         // `clientState`: the saved state of this player's client mode global scripts, from the server
-        void mpStartGlobalScripts(bool authority, const std::string* authorityState, const std::string* clientState);
+        // Returns true when authority mode scripts started a new world (their onNewGame ran), so the caller sends
+        // their state to the server right away
+        bool mpStartGlobalScripts(bool authority, const std::string* authorityState, const std::string* clientState);
         std::string mpSaveClientGlobalScripts();
         // Saved state of authority mode scripts, in network form
         std::string mpSaveAuthorityScripts();
@@ -212,6 +214,9 @@ namespace MWLua
         void mpSetStorageValue(std::string_view section, std::string_view key, std::string_view data);
         void mpResetStorageSection(std::string_view section, std::string_view data);
         void mpClearGlobalStorage();
+        // Puts back this player's own mod settings (persistent "Settings..." sections) that the server's storage
+        // has no value for, which sends them to the server
+        void mpRestoreLocalSettings();
         // Saved state of the local player's PLAYER scripts and of objects' local scripts, in network form
         std::string mpSavePlayerScripts();
         void mpLoadPlayerScripts(std::string_view data);
@@ -250,6 +255,14 @@ namespace MWLua
         // sent for them meanwhile is kept until they start
         std::vector<LuaUtil::ScriptsContainerWeakPtr> mMpDeferredLocalScripts;
         std::map<const LocalScripts*, ESM::LuaScripts> mMpDeferredLocalState;
+        // Scripts that were added to objects at runtime (go-home, MercyCAO), sent by the server before the global
+        // scripts started: they wait too, by object, since they have no container yet
+        std::vector<std::pair<ESM::RefNum, ESM::LuaScripts>> mMpDeferredRuntimeScripts;
+        // The player's mod scripts and their saved state, when the server sent them before the global scripts
+        // started: player scripts use the global scripts' settings, interfaces and the player's cell
+        std::optional<std::string> mMpDeferredPlayerScripts;
+        // This player's own mod settings, kept from global_storage.bin when the server's storage replaces it
+        std::vector<std::tuple<std::string, std::string, std::string>> mMpLocalSettings;
         void mpStartDeferredLocalScripts();
         /*
             End of tes3mp addition

@@ -34,6 +34,12 @@ namespace MechanicsHelper
     void assignAttackTarget(mwmp::Attack* attack, const MWWorld::Ptr& target);
     void resetAttack(mwmp::Attack* attack);
     void resetCast(mwmp::Cast* cast);
+    // tes3mp addition: the actor a local cast is aimed at (touch spells hit it), sent with the cast
+    void assignCastTarget(mwmp::Cast* cast, const MWWorld::Ptr& target);
+    // tes3mp addition: the target a received cast had on its caster's client. World::castSpell uses it for that
+    // caster instead of guessing from where the caster faces here, which differs slightly on every client.
+    void setReceivedCastTarget(const MWWorld::Ptr& caster, const MWWorld::Ptr& target);
+    MWWorld::Ptr takeReceivedCastTarget(const MWWorld::Ptr& caster);
 
     // See whether playerChecked belongs to playerWithTeam's team
     // Note: This is not supposed to also check if playerWithTeam is on playerChecked's

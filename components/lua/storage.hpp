@@ -4,6 +4,8 @@
 #include <map>
 #include <sol/sol.hpp>
 #include <stdexcept>
+#include <tuple> // tes3mp addition
+#include <vector> // tes3mp addition
 
 #include "asyncpackage.hpp"
 #include "serialization.hpp"
@@ -86,6 +88,25 @@ namespace LuaUtil
             return it != mData.end() && it->second->mLifeTime == Section::Persistent;
         }
         void setActive(bool active) { mActive = active; }
+        // Serialized values of persistent sections whose names start with `prefix`: section, key, value
+        std::vector<std::tuple<std::string, std::string, std::string>> getSerializedValues(
+            std::string_view prefix) const
+        {
+            std::vector<std::tuple<std::string, std::string, std::string>> result;
+            for (const auto& [name, section] : mData)
+            {
+                if (section->mLifeTime != Section::Persistent || !name.starts_with(prefix))
+                    continue;
+                for (const auto& [key, value] : section->mValues)
+                    result.emplace_back(std::string(name), key, value.mSerializedValue);
+            }
+            return result;
+        }
+        bool hasValue(std::string_view sectionName, std::string_view key) const
+        {
+            auto it = mData.find(sectionName);
+            return it != mData.end() && it->second->mValues.contains(key);
+        }
 
     private:
         class Value
@@ -100,6 +121,7 @@ namespace LuaUtil
             sol::object getReadOnly(lua_State* state) const;
 
         private:
+            friend class LuaStorage; // tes3mp addition, getSerializedValues
             std::string mSerializedValue;
             mutable sol::main_object mReadOnlyValue = sol::nil;
         };

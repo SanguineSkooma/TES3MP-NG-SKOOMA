@@ -1,5 +1,7 @@
 #include "luamanagerimp.hpp"
 
+#include "objectbindings.hpp" // tes3mp addition, mpApplyPlayerCall
+
 #include <algorithm>
 #include <cstring>
 #include <filesystem>
@@ -387,7 +389,10 @@ namespace MWLua
             if (mwmp::LuaSync::isEnabled() && (isPlayer || !mGlobalScriptsStarted))
             {
                 scripts->mpStartScripts([this](int id) { return mpIsEngineScript(id); }, {});
-                if (!isPlayer)
+                // mpLoadLocalScripts may have queued it already, with the state the server sent
+                if (!isPlayer
+                    && std::none_of(mMpDeferredLocalScripts.begin(), mMpDeferredLocalScripts.end(),
+                        [&](const LuaUtil::ScriptsContainerWeakPtr& weak) { return asLocal(weak) == scripts; }))
                     mMpDeferredLocalScripts.push_back(ptr);
             }
             else
@@ -593,6 +598,8 @@ namespace MWLua
         mMpSuspendedLocalScripts.clear(); // tes3mp addition
         mMpDeferredLocalScripts.clear(); // tes3mp addition
         mMpDeferredLocalState.clear(); // tes3mp addition
+        mMpDeferredRuntimeScripts.clear(); // tes3mp addition
+        mMpDeferredPlayerScripts.reset(); // tes3mp addition
         mDelayedUiModeChangedArg = std::nullopt;
         if (!mPlayer.isEmpty())
         {
@@ -657,9 +664,17 @@ namespace MWLua
     void LuaManager::gameLoaded()
     {
         mGlobalStorage.setActive(true);
-        if (!mGlobalScriptsStarted)
-            mGlobalScripts.addAutoStartedScripts();
-        mGlobalScriptsStarted = true;
+        /*
+            tes3mp change (major): in multiplayer the global scripts start once the server sent its script policy
+            (mpStartGlobalScripts). Marking them started here, after a new game, started every object's and the
+            player's mod scripts before their global scripts, settings and interfaces existed, and skipped onNewGame
+        */
+        if (!mwmp::LuaSync::isEnabled())
+        {
+            if (!mGlobalScriptsStarted)
+                mGlobalScripts.addAutoStartedScripts();
+            mGlobalScriptsStarted = true;
+        }
         mMenuScripts.stateChanged();
     }
 
@@ -866,7 +881,10 @@ namespace MWLua
         mEngineEvents.addToQueue(EngineEvents::OnActive{ getId(ptr) });
 
         LocalScripts* localScripts = ptr.getRefData().getLuaScripts();
-        if (!localScripts)
+        // tes3mp addition: another player's character here is a stand-in. Their own client runs their scripts;
+        // NPC scripts on the stand-in would treat it as a player and fail, or act on it twice.
+        const bool mpOtherPlayer = mwmp::LuaSync::isEnabled() && mwmp::PlayerList::isDedicatedPlayer(ptr);
+        if (!localScripts && !mpOtherPlayer)
         {
             LuaUtil::ScriptIdsWithInitializationData autoStartConf
                 = mConfiguration.getLocalConf(getLiveCellRefType(ptr.mRef), ptr.getCellRef().getRefId(), getId(ptr));
@@ -969,6 +987,14 @@ namespace MWLua
                 scripts->addPackage(name, package);
         }
         scripts->setSerializer(mLocalSerializer.get());
+
+        /*
+            tes3mp addition: scripts containers start their auto-start scripts as soon as anything touches them (an
+            event, becoming active). In multiplayer, mods' scripts on the player, and on every object until the global
+            scripts have started, wait for mpLoadPlayerScripts or mpStartDeferredLocalScripts
+        */
+        if (mwmp::LuaSync::isEnabled() && (type == ESM::REC_INTERNAL_PLAYER || !mGlobalScriptsStarted))
+            scripts->mpSetAutoStartFilter([this](int id) { return mpIsEngineScript(id); });
 
         MWWorld::RefData& refData = ptr.getRefData();
         refData.setLuaScripts(std::move(scripts));
@@ -1313,9 +1339,14 @@ namespace MWLua
         return conf;
     }
 
-    void LuaManager::mpStartGlobalScripts(
+    bool LuaManager::mpStartGlobalScripts(
         bool authority, const std::string* authorityState, const std::string* clientState)
     {
+        // A new game is a new world for authority mode scripts (the server has no state of them yet) and a new
+        // character for this player's client mode scripts (the server has no state of them for this player yet)
+        const bool newWorld = authority && authorityState != nullptr && authorityState->empty();
+        const bool newCharacter = !mGlobalScriptsStarted && clientState != nullptr && clientState->empty();
+
         const mwmp::LuaSync& sync = mwmp::LuaSync::get();
         auto isAuthorityMode = [&](int scriptId) {
             return sync.getGlobalScriptMode(mConfiguration[scriptId].mScriptPath.value())
@@ -1371,16 +1402,36 @@ namespace MWLua
             mGlobalScripts.addAutoStartedScripts();
         }
         else
+        {
             mGlobalScripts.load(saved);
+            // Start them now, so that the settings and storage they set up are there for the local scripts below
+            mGlobalScripts.mpEnsureLoaded();
+        }
 
         Log(Debug::Info) << "Started global Lua scripts as " << (authority ? "the Lua world authority" : "a client");
-        mpStartDeferredLocalScripts();
 
-        if (!mGlobalScriptsStarted)
+        /*
+            Every client starts a new game when it joins, so onNewGame can't follow that. It runs once per world for
+            authority mode scripts, on the authority, and once per character for client mode scripts, on that
+            player's client. A world or character the server has state of is never new again.
+        */
+        if (newWorld || newCharacter)
         {
-            mGlobalScriptsStarted = true;
-            mNewGameStarted = true; // onNewGame runs in the next synchronizedUpdate
+            mGlobalScripts.mpNewGameStarted([&](int scriptId) {
+                return isAuthorityMode(scriptId) ? newWorld : newCharacter;
+            });
+            Log(Debug::Info) << "Ran onNewGame of global Lua scripts for a new "
+                             << (newWorld && newCharacter ? "world and character" : newWorld ? "world" : "character");
         }
+        mGlobalScriptsStarted = true;
+        mpStartDeferredLocalScripts();
+        if (mMpDeferredPlayerScripts)
+        {
+            const std::string playerData = std::move(*mMpDeferredPlayerScripts);
+            mMpDeferredPlayerScripts.reset();
+            mpLoadPlayerScripts(playerData);
+        }
+        return newWorld;
     }
 
     std::string LuaManager::mpSaveAuthorityScripts()
@@ -1506,12 +1557,21 @@ namespace MWLua
         LocalScripts* scripts = mPlayer.isEmpty() ? nullptr : mPlayer.getRefData().getLuaScripts();
         if (scripts == nullptr)
             return;
+        // Before the global scripts: mods' player scripts read the settings and interfaces their global scripts set
+        // up, and the player isn't in a cell yet. They start right after the global scripts (mpStartGlobalScripts)
+        if (!mGlobalScriptsStarted)
+        {
+            mMpDeferredPlayerScripts = std::string(data);
+            Log(Debug::Info) << "The player's mod Lua scripts wait for the global scripts";
+            return;
+        }
         ESM::LuaScripts saved = mpDecodeScripts(data, "player");
         mpRemoveEngineScripts(saved);
         // The player's mod scripts start now, each once: restarting a running script would run its top-level code
         // again, and mods register settings groups and input triggers there
+        scripts->mpSetAutoStartFilter({});
         scripts->mpStartScripts([this](int id) { return !mpIsEngineScript(id); }, saved);
-        Log(Debug::Info) << "Started the player's mod Lua scripts, " << saved.mScripts.size()
+        Log(Debug::Info) << "Started the player's mod Lua scripts, " << std::dec << saved.mScripts.size()
                          << " of them with their saved state";
     }
 
@@ -1558,14 +1618,40 @@ namespace MWLua
             ESM::LuaScripts saved;
             if (auto it = mMpDeferredLocalState.find(scripts); it != mMpDeferredLocalState.end())
                 saved = std::move(it->second);
+            scripts->mpSetAutoStartFilter({});
             scripts->mpStartScripts([this](int id) { return !mpIsEngineScript(id); }, saved);
             ++started;
         }
+        mMpDeferredLocalScripts.clear();
+        mMpDeferredLocalState.clear();
+
+        // Scripts that global scripts had added at runtime, from the state the server sent
+        std::vector<std::pair<ESM::RefNum, ESM::LuaScripts>> runtime;
+        runtime.swap(mMpDeferredRuntimeScripts);
+        for (auto& [refNum, saved] : runtime)
+        {
+            const MWWorld::Ptr ptr = MWBase::Environment::get().getWorldModel()->getPtr(refNum);
+            if (ptr.isEmpty() || ptr.mRef->isDeleted())
+                continue;
+            if (LocalScripts* scripts = ptr.getRefData().getLuaScripts())
+                scripts->restoreScripts(saved);
+            else
+            {
+                loadLocalScripts(ptr, saved);
+                LocalScripts* created = ptr.getRefData().getLuaScripts();
+                if (created != nullptr && ptr.isInCell()
+                    && MWBase::Environment::get().getWorldScene()->isCellActive(*ptr.getCell()))
+                {
+                    created->setActive(true, false);
+                    mActiveLocalScripts.insert(created->getWeakPointer());
+                }
+            }
+            ++started;
+        }
+
         if (started > 0)
             Log(Debug::Info) << "Started the mod Lua scripts of " << started
                              << " objects that were waiting for the global scripts";
-        mMpDeferredLocalScripts.clear();
-        mMpDeferredLocalState.clear();
     }
 
     void LuaManager::mpLoadLocalScripts(const MWWorld::Ptr& ptr, std::string_view data)
@@ -1582,8 +1668,25 @@ namespace MWLua
                 [&](const LuaUtil::ScriptsContainerWeakPtr& weak) { return asLocal(weak) == scripts; });
             if (deferred)
                 mMpDeferredLocalState[scripts] = std::move(saved);
+            else if (!mGlobalScriptsStarted)
+            {
+                // Its auto-started scripts are still queued: the next update defers them, and they start with this
+                mMpDeferredLocalState[scripts] = std::move(saved);
+            }
             else
                 scripts->restoreScripts(saved);
+            return;
+        }
+
+        // Before the global scripts: scripts that global scripts added at runtime read their settings and interfaces
+        if (!mGlobalScriptsStarted)
+        {
+            const ESM::RefNum refNum = ptr.getCellRef().getRefNum();
+            if (refNum.isSet())
+            {
+                std::erase_if(mMpDeferredRuntimeScripts, [&](const auto& entry) { return entry.first == refNum; });
+                mMpDeferredRuntimeScripts.emplace_back(refNum, std::move(saved));
+            }
             return;
         }
 
@@ -1639,6 +1742,24 @@ namespace MWLua
         const MWWorld::Ptr ptr = MWBase::Environment::get().getWorldModel()->getPtr(target);
         if (ptr.isEmpty())
             return;
+
+        // Changes to this client's player by a global script on another client, see objectbindings.cpp
+        if (typeName == "MP")
+        {
+            mLua.protectedCall([&](LuaUtil::LuaView& view) {
+                try
+                {
+                    sol::object args = LuaUtil::deserialize(view.sol(), data, mGlobalSerializer.get());
+                    if (args.is<sol::table>())
+                        mpApplyPlayerCall(*this, ptr, function, args.as<sol::table>());
+                }
+                catch (const std::exception& e)
+                {
+                    Log(Debug::Error) << "Lua call " << op << " from another player failed: " << e.what();
+                }
+            });
+            return;
+        }
 
         mLua.protectedCall([&](LuaUtil::LuaView& view) {
             if (!mMpRemoteCall.valid())
@@ -1735,8 +1856,33 @@ namespace MWLua
 
     void LuaManager::mpClearGlobalStorage()
     {
-        // Global storage loaded from this computer's global_storage.bin is replaced by the server's
+        // Global storage loaded from this computer's global_storage.bin is replaced by the server's. Mod settings
+        // are kept aside: the ones the server has no value for yet are put back, see mpRestoreLocalSettings.
+        // World state that mods keep in other sections isn't, so a reset server doesn't get an old world's state.
+        mMpLocalSettings = mGlobalStorage.getSerializedValues("Settings");
         mGlobalStorage.clearAllValues();
+    }
+
+    void LuaManager::mpRestoreLocalSettings()
+    {
+        if (mMpLocalSettings.empty())
+            return;
+        std::vector<std::tuple<std::string, std::string, std::string>> settings;
+        settings.swap(mMpLocalSettings);
+        mGlobalStorage.setActive(true);
+        std::size_t restored = 0;
+        mLua.protectedCall([&](LuaUtil::LuaView& view) {
+            for (const auto& [section, key, data] : settings)
+            {
+                if (data.empty() || mGlobalStorage.hasValue(section, key))
+                    continue;
+                // Not marked as applying the server's storage, so the value is sent to the server
+                mGlobalStorage.setSingleValue(section, key, LuaUtil::deserialize(view.sol(), data));
+                ++restored;
+            }
+        });
+        if (restored > 0)
+            Log(Debug::Info) << "Kept " << restored << " mod settings the server had no value for";
     }
 
     void LuaManager::mpUpdateLocalScriptSimulation()

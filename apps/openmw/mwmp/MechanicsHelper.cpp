@@ -403,10 +403,58 @@ void MechanicsHelper::resetAttack(Attack* attack)
     attack->target.mpNum = 0;
 }
 
+namespace
+{
+    // See setReceivedCastTarget
+    MWWorld::Ptr sReceivedCastCaster;
+    MWWorld::Ptr sReceivedCastTarget;
+}
+
+void MechanicsHelper::assignCastTarget(Cast* cast, const MWWorld::Ptr& target)
+{
+    if (target.isEmpty() || !target.getClass().isActor())
+        return;
+    if (target == MWMechanics::getPlayer())
+    {
+        cast->target.isPlayer = true;
+        cast->target.guid = mwmp::Main::get().getLocalPlayer()->guid;
+    }
+    else if (mwmp::PlayerList::isDedicatedPlayer(target))
+    {
+        cast->target.isPlayer = true;
+        cast->target.guid = mwmp::PlayerList::getPlayer(target)->guid;
+    }
+    else
+    {
+        const MWWorld::CellRef& targetRef = target.getCellRef();
+        cast->target.isPlayer = false;
+        cast->target.refId = targetRef.getRefId().serializeText();
+        cast->target.refNum = targetRef.getMpRefNumIndex();
+        cast->target.mpNum = targetRef.getMpNum();
+    }
+}
+
+void MechanicsHelper::setReceivedCastTarget(const MWWorld::Ptr& caster, const MWWorld::Ptr& target)
+{
+    sReceivedCastCaster = target.isEmpty() ? MWWorld::Ptr() : caster;
+    sReceivedCastTarget = target;
+}
+
+MWWorld::Ptr MechanicsHelper::takeReceivedCastTarget(const MWWorld::Ptr& caster)
+{
+    if (sReceivedCastCaster.isEmpty() || sReceivedCastCaster != caster)
+        return {};
+    MWWorld::Ptr target = sReceivedCastTarget;
+    sReceivedCastCaster = {};
+    sReceivedCastTarget = {};
+    return target;
+}
+
 void MechanicsHelper::resetCast(Cast* cast)
 {
     cast->isHit = false;
     cast->success = false;
+    cast->target.isPlayer = false; // tes3mp change (minor): no stale player target
     cast->target.guid = RakNet::RakNetGUID();
     cast->target.refId.clear();
     cast->target.refNum = 0;
@@ -644,7 +692,12 @@ void MechanicsHelper::processCast(Cast cast, const MWWorld::Ptr& caster)
         casterStats.getSpells().setSelectedSpell(Utils::toRefId(cast.spellId));
 
         if (cast.success)
+        {
+            // tes3mp change (major): the spell hits the target it hit on the caster's client
+            setReceivedCastTarget(caster, victim);
             MWBase::Environment::get().getWorld()->castSpell(caster);
+            setReceivedCastTarget(caster, MWWorld::Ptr());
+        }
 
         LOG_APPEND(TimedLog::LOG_VERBOSE, "- spellId: %s", cast.spellId.c_str());
     }
@@ -667,7 +720,9 @@ void MechanicsHelper::processCast(Cast cast, const MWWorld::Ptr& caster)
 
         inventoryStore.setSelectedEnchantItem(it);
         LOG_APPEND(TimedLog::LOG_VERBOSE, "- itemId: %s", cast.itemId.c_str());
+        setReceivedCastTarget(caster, victim); // tes3mp change (major), as for spells above
         MWBase::Environment::get().getWorld()->castSpell(caster);
+        setReceivedCastTarget(caster, MWWorld::Ptr());
         inventoryStore.setSelectedEnchantItem(inventoryStore.end());
     }
 }

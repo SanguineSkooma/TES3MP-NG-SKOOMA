@@ -23,6 +23,8 @@
 
 #include "../mwbase/environment.hpp"
 #include "../mwbase/world.hpp"
+#include "../mwbase/inputmanager.hpp" // tes3mp addition
+#include "../mwbase/mechanicsmanager.hpp" // tes3mp addition
 
 #include "luaevents.hpp"
 #include "luamanagerimp.hpp"
@@ -35,6 +37,12 @@
 */
 #include "../mwmp/LuaWorldSync.hpp"
 #include "../mwmp/LuaSync.hpp" // tes3mp addition
+#include "../mwmp/LuaRemoteCall.hpp" // tes3mp addition
+#include "../mwmp/PlayerList.hpp" // tes3mp addition
+#include "../mwmp/NpcMemory.hpp" // tes3mp addition
+#include "../mwmechanics/npcstats.hpp" // tes3mp addition
+#include "../mwworld/esmstore.hpp" // tes3mp addition
+#include "../mwworld/manualref.hpp" // tes3mp addition
 /*
     End of tes3mp addition
 */
@@ -92,6 +100,27 @@ namespace MWLua
                 = cell == nullptr ? ESM::Cell::sDefaultWorldspaceId : cell->getCell()->getWorldSpace();
             return &wm->getExterior(ESM::positionToExteriorCellLocation(pos.x(), pos.y(), worldspace));
         }
+
+        /*
+            Start of tes3mp addition
+
+            Another player's character on this client is a stand-in that their own client keeps up to date. A global
+            script's changes to its inventory or position would be overwritten, so they go to that player's client
+            as "MP." calls, see mpApplyPlayerCall.
+        */
+        bool isOtherPlayer(const MWWorld::Ptr& ptr)
+        {
+            return mwmp::LuaSync::isEnabled() && !ptr.isEmpty() && mwmp::PlayerList::isDedicatedPlayer(ptr);
+        }
+
+        std::string teleportCellName(const MWWorld::CellStore* cell)
+        {
+            // Exteriors are found from the position, see findCell
+            return cell->isExterior() ? std::string() : std::string(cell->getCell()->getNameId());
+        }
+        /*
+            End of tes3mp addition
+        */
 
         ESM::Position toPos(const osg::Vec3f& pos, const osg::Vec3f& rot)
         {
@@ -434,6 +463,9 @@ namespace MWLua
                             "Script without CUSTOM tag can not be added dynamically: " + std::string(path));
                     if (object.ptr().getType() == ESM::REC_STAT)
                         throw std::runtime_error("Attaching scripts to Static is not allowed: " + std::string(path));
+                    // tes3mp addition: another player's own client runs the scripts of their character
+                    if (isOtherPlayer(object.ptr()))
+                        return;
                     if (initData != sol::nil)
                         context.mLuaManager->addCustomLocalScript(object.ptr(), *scriptId,
                             LuaUtil::serialize(LuaUtil::cast<sol::table>(initData), context.mSerializer));
@@ -468,7 +500,7 @@ namespace MWLua
                 };
 
                 using DelayedRemovalFn = std::function<void(MWWorld::Ptr)>;
-                auto removeFn = [](const MWWorld::Ptr ptr, int countToRemove) -> std::optional<DelayedRemovalFn> {
+                auto removeFn = [context](const MWWorld::Ptr ptr, int countToRemove) -> std::optional<DelayedRemovalFn> {
                     int rawCount = ptr.getCellRef().getCount(false);
                     int currentCount = std::abs(rawCount);
                     int signedCountToRemove = (rawCount < 0 ? -1 : 1) * countToRemove;
@@ -476,6 +508,10 @@ namespace MWLua
                     if (countToRemove <= 0 || countToRemove > currentCount)
                         throw std::runtime_error("Can't remove " + std::to_string(countToRemove) + " of "
                             + std::to_string(currentCount) + " items");
+                    // tes3mp addition: an item in another player's inventory is removed by their client
+                    if (ptr.getContainerStore() && isOtherPlayer(ptr.getContainerStore()->getPtr()))
+                        mwmp::forwardLuaCall(context, ptr.getContainerStore()->getPtr(), "MP.removeItem",
+                            ptr.getCellRef().getRefId().serializeText(), countToRemove);
                     ptr.getCellRef().setCount(rawCount - signedCountToRemove); // Immediately change count
                     if (!ptr.getContainerStore() && currentCount > countToRemove)
                     {
@@ -537,6 +573,18 @@ namespace MWLua
                         destPtr = LuaUtil::cast<Inventory<GObject>>(dest).mObj.ptr();
                     destPtr.getClass().getContainerStore(destPtr); // raises an error if there is no container store
 
+                    // tes3mp addition: an item for another player goes into their own inventory, on their client
+                    if (isOtherPlayer(destPtr))
+                    {
+                        const MWWorld::CellRef& ref = ptr.getCellRef();
+                        mwmp::forwardLuaCall(context, destPtr, "MP.addItem", ref.getRefId().serializeText(), count,
+                            ref.getCharge(), ref.getEnchantmentCharge(), ref.getSoul().serializeText());
+                        std::optional<DelayedRemovalFn> removal = removeFn(ptr, count);
+                        if (removal.has_value())
+                            context.mLuaManager->addAction([fn = *removal, object] { fn(object.ptr()); });
+                        return;
+                    }
+
                     std::optional<DelayedRemovalFn> delayedRemovalFn = removeFn(ptr, count);
                     context.mLuaManager->addAction([item = object, count, cont = GObject(destPtr), delayedRemovalFn] {
                         const MWWorld::Ptr& oldPtr = item.ptr();
@@ -568,6 +616,13 @@ namespace MWLua
                         if (rotationArg != sol::nil)
                             rot = toEulerRotation(rotationArg, ptr.getClass().isActor());
                         placeOnGround = LuaUtil::getValueOrDefault(t["onGround"], placeOnGround);
+                    }
+                    // tes3mp addition: another player is teleported by their own client
+                    if (isOtherPlayer(ptr))
+                    {
+                        mwmp::forwardLuaCall(
+                            context, ptr, "MP.teleport", teleportCellName(cell), pos, rot, placeOnGround);
+                        return;
                     }
                     if (ptr.getContainerStore())
                     {
@@ -755,4 +810,90 @@ namespace MWLua
         initObjectBindings<GObject>("G", context);
     }
 
+    /*
+        Start of tes3mp addition
+    */
+    void mpApplyPlayerCall(
+        LuaManager& manager, const MWWorld::Ptr& player, std::string_view function, const sol::table& args)
+    {
+        if (player.isEmpty() || player != MWBase::Environment::get().getWorld()->getPlayerPtr())
+            return;
+        MWWorld::ContainerStore& store = player.getClass().getContainerStore(player);
+        if (function == "addItem")
+        {
+            const ESM::RefId id = ESM::RefId::deserializeText(args.get<std::string_view>(1));
+            const int count = args.get<int>(2);
+            if (count <= 0)
+                return;
+            MWWorld::ManualRef ref(*MWBase::Environment::get().getESMStore(), id, count);
+            MWWorld::CellRef& cellRef = ref.getPtr().getCellRef();
+            cellRef.setCharge(args.get<int>(3));
+            cellRef.setEnchantmentCharge(args.get<float>(4));
+            const std::string_view soul = args.get<std::string_view>(5);
+            if (!soul.empty())
+                cellRef.setSoul(ESM::RefId::deserializeText(soul));
+            // Sent to the server like any other change to this player's inventory
+            store.add(ref.getPtr(), count, false);
+        }
+        else if (function == "removeItem")
+        {
+            const int count = args.get<int>(2);
+            if (count > 0)
+                store.remove(ESM::RefId::deserializeText(args.get<std::string_view>(1)), count);
+        }
+        else if (function == "setDisposition")
+        {
+            // What an NPC thinks of this player, set by another client's global script
+            const MWWorld::Ptr npc = args.get<GObject>(1).ptr();
+            const int value = args.get<int>(2);
+            if (npc.isEmpty() || !npc.getClass().isNpc())
+                return;
+            MWMechanics::NpcStats& stats = npc.getClass().getNpcStats(npc);
+            stats.setBaseDisposition(args.get<bool>(3) ? stats.getBaseDisposition() + value : value);
+            mwmp::LuaWorldSync::post([obj = GObject(npc)] { mwmp::NpcMemory::dispositionChanged(obj.ptr()); });
+        }
+        else if (function == "setCrimeLevel")
+        {
+            const int amount = args.get<int>(1);
+            player.getClass().getNpcStats(player).setBounty(amount);
+            if (amount == 0)
+                MWBase::Environment::get().getWorld()->getPlayer().recordCrimeId();
+        }
+        else if (function == "commitCrime")
+        {
+            const sol::optional<GObject> victim = args.get<sol::optional<GObject>>(1);
+            const MWWorld::Ptr victimPtr = victim ? victim->ptrOrEmpty() : MWWorld::Ptr();
+            const int type = args.get<int>(2);
+            if (type < 0 || type > MWBase::MechanicsManager::OffenseType::OT_Pickpocket)
+                return;
+            const std::string faction = args.get<std::string>(3);
+            MWBase::Environment::get().getMechanicsManager()->commitCrime(player, victimPtr,
+                static_cast<MWBase::MechanicsManager::OffenseType>(type),
+                faction.empty() ? ESM::RefId() : ESM::RefId::deserializeText(faction), args.get<int>(4),
+                args.get<bool>(5));
+        }
+        else if (function == "setControlSwitch")
+            MWBase::Environment::get().getInputManager()->toggleControlSwitch(
+                args.get<std::string>(1), args.get<bool>(2));
+        else if (function == "setTeleportingEnabled")
+            MWBase::Environment::get().getWorld()->enableTeleporting(args.get<bool>(1));
+        else if (function == "setBirthSign")
+            MWBase::Environment::get().getWorld()->getPlayer().setBirthSign(
+                ESM::RefId::deserializeText(args.get<std::string_view>(1)));
+        else if (function == "teleport")
+        {
+            const osg::Vec3f pos = args.get<osg::Vec3f>(2);
+            const osg::Vec3f rot = args.get<osg::Vec3f>(3);
+            const bool placeOnGround = args.get<bool>(4);
+            sol::state_view lua(args.lua_state());
+            MWWorld::CellStore* cell = findCell(sol::make_object(lua, args.get<std::string>(1)), pos);
+            manager.addTeleportPlayerAction(
+                [cell, pos, rot, placeOnGround] { teleportPlayer(cell, pos, rot, placeOnGround); });
+        }
+        else
+            throw std::runtime_error("Unknown call MP." + std::string(function));
+    }
+    /*
+        End of tes3mp addition
+    */
 }

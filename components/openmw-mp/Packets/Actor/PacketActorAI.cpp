@@ -13,6 +13,14 @@ void PacketActorAI::Actor(BaseActor &actor, bool send)
 {
     RW(actor.aiAction, send);
 
+    // tes3mp addition: AI settings changed by scripts
+    if (actor.aiAction == mwmp::BaseActorList::SET_AI_SETTING)
+    {
+        RW(actor.aiDistance, send);
+        RW(actor.aiDuration, send);
+        return;
+    }
+
     if (actor.aiAction != mwmp::BaseActorList::CANCEL)
     {
         if (actor.aiAction == mwmp::BaseActorList::WANDER)

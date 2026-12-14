@@ -34,6 +34,8 @@ namespace mwmp
         void setSpellsActive();
 
         MWWorld::Ptr getPtr();
+        // Starts the AI package an ActorAI packet describes on an actor (tes3mp addition)
+        static void applyAiPackage(const MWWorld::Ptr& ptr, const BaseActor& actor);
         void setPtr(const MWWorld::Ptr& newPtr);
         void reloadPtr();
 

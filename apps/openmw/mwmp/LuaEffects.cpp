@@ -91,6 +91,9 @@ namespace mwmp::LuaEffects
     {
         if (isRecent(effectKey(op, target, data)))
             return;
+        // An object that is disabled or gone here (it died, was picked up or hasn't arrived yet) has nothing to show
+        if (!target.isEmpty() && (!target.getRefData().isEnabled() || target.mRef->isDeleted()))
+            return;
         Apply effect;
         {
             std::lock_guard lock(sMutex);

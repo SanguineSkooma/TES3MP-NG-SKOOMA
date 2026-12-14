@@ -212,6 +212,65 @@ namespace MWScript
         End of tes3mp addition
     */
 
+    /*
+        Start of tes3mp addition
+
+        Local variable changes of one script run, sent together once the run is over
+    */
+    void InterpreterContext::mpRecordLocal(int variableType, int index, double oldValue, double newValue)
+    {
+        const auto [it, inserted] = mMpLocalChanges.try_emplace({ variableType, index }, oldValue, newValue);
+        if (!inserted)
+            it->second.second = newValue;
+    }
+
+    void InterpreterContext::mpFlushLocals()
+    {
+        if (mMpLocalChanges.empty())
+            return;
+        const auto changes = std::exchange(mMpLocalChanges, {});
+        if (!mwmp::Main::isInitialized() || mReference.isEmpty() || !mReference.isInCell())
+            return;
+
+        mwmp::ObjectList* objectList = mwmp::Main::get().getNetworking()->getObjectList();
+        objectList->reset();
+        objectList->packetOrigin = ScriptController::getPacketOriginFromContextType(getContextType());
+        objectList->originClientScript = getCurrentScriptName().serializeText();
+
+        for (const auto& [variable, change] : changes)
+        {
+            const auto [type, index] = variable;
+            const auto [oldValue, newValue] = change;
+            if (type == mwmp::VARIABLE_TYPE::FLOAT)
+            {
+                // Timers: only once per whole unit
+                if (std::floor(oldValue) != std::floor(newValue))
+                    objectList->addClientScriptLocal(mReference, index, static_cast<float>(newValue));
+            }
+            else if (oldValue != newValue)
+                objectList->addClientScriptLocal(
+                    mReference, index, static_cast<int>(newValue), static_cast<mwmp::VARIABLE_TYPE>(type));
+        }
+
+        if (!objectList->baseObjects.empty())
+            objectList->sendClientScriptLocal();
+    }
+
+    InterpreterContext::~InterpreterContext()
+    {
+        try
+        {
+            mpFlushLocals();
+        }
+        catch (const std::exception& e)
+        {
+            Log(Debug::Error) << "Failed to send local variables: " << e.what();
+        }
+    }
+    /*
+        End of tes3mp addition
+    */
+
     void InterpreterContext::setLocalShort(int index, int value)
     {
         if (!mLocals)
@@ -228,6 +287,7 @@ namespace MWScript
             End of tes3mp addition
         */
 
+        const int mpOldValue = mLocals->mShorts.at(index); // tes3mp addition
         mLocals->mShorts.at(index) = static_cast<Interpreter::Type_Short>(value);
 
         /*
@@ -237,14 +297,7 @@ namespace MWScript
             it is being set in a script that has been approved for packet sending
         */
         if (sendPackets)
-        {
-            mwmp::ObjectList* objectList = mwmp::Main::get().getNetworking()->getObjectList();
-            objectList->reset();
-            objectList->packetOrigin = ScriptController::getPacketOriginFromContextType(getContextType());
-            objectList->originClientScript = getCurrentScriptName().serializeText();
-            objectList->addClientScriptLocal(mReference, index, value, mwmp::VARIABLE_TYPE::SHORT);
-            objectList->sendClientScriptLocal();
-        }
+            mpRecordLocal(mwmp::VARIABLE_TYPE::SHORT, index, mpOldValue, value);
         /*
             End of tes3mp addition
         */
@@ -266,6 +319,7 @@ namespace MWScript
             End of tes3mp addition
         */
 
+        const int mpOldValue = mLocals->mLongs.at(index); // tes3mp addition
         mLocals->mLongs.at(index) = value;
 
         /*
@@ -275,14 +329,7 @@ namespace MWScript
             it is being set in a script that has been approved for packet sending
         */
         if (sendPackets)
-        {
-            mwmp::ObjectList* objectList = mwmp::Main::get().getNetworking()->getObjectList();
-            objectList->reset();
-            objectList->packetOrigin = ScriptController::getPacketOriginFromContextType(getContextType());
-            objectList->originClientScript = getCurrentScriptName().serializeText();
-            objectList->addClientScriptLocal(mReference, index, value, mwmp::VARIABLE_TYPE::LONG);
-            objectList->sendClientScriptLocal();
-        }
+            mpRecordLocal(mwmp::VARIABLE_TYPE::LONG, index, mpOldValue, value);
         /*
             End of tes3mp addition
         */
@@ -318,15 +365,8 @@ namespace MWScript
             its value has changed enough and it is being set in a script that has been approved
             for packet sending
         */
-        if (std::floor(oldValue) != std::floor(value) && sendPackets)
-        {
-            mwmp::ObjectList* objectList = mwmp::Main::get().getNetworking()->getObjectList();
-            objectList->reset();
-            objectList->packetOrigin = ScriptController::getPacketOriginFromContextType(getContextType());
-            objectList->originClientScript = getCurrentScriptName().serializeText();
-            objectList->addClientScriptLocal(mReference, index, value);
-            objectList->sendClientScriptLocal();
-        }
+        if (sendPackets)
+            mpRecordLocal(mwmp::VARIABLE_TYPE::FLOAT, index, oldValue, value);
         /*
             End of tes3mp addition
         */

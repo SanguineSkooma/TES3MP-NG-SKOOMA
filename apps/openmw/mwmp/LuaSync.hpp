@@ -77,6 +77,8 @@ namespace mwmp
         void onStorageSectionReplaced(std::string_view section, std::string data);
         // State of an object's local scripts, in network form, saved by MWLua when the object leaves the scene
         void onLocalScriptsSaved(const MWWorld::Ptr& ptr, std::string data);
+        // What NPCs think of this player, see NpcMemory.hpp
+        void sendNpcMemory(std::string data);
 
         // Records created by Lua (world.createRecord) are shared with every client and kept by the server. A record
         // whose content matches one that exists already is that record, so scripts that create their records each

@@ -1,6 +1,7 @@
 #include "LuaSync.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -315,6 +316,12 @@ void LuaSync::onPlayerLoaded(Player& player)
     clientGlobalState.data = readFile(clientGlobalStatePath(player));
     messages.push_back(std::move(clientGlobalState));
 
+    // What NPCs think of the player (NpcMemory on the client)
+    LuaMessage npcData;
+    npcData.kind = LuaMessage::PLAYER_NPC_DATA;
+    npcData.data = readFile(npcDataPath(player));
+    messages.push_back(std::move(npcData));
+
     // The player's own PLAYER script state; empty if there is none yet, so the client knows it may start saving
     LuaMessage playerState;
     playerState.kind = LuaMessage::PLAYER_STATE;
@@ -382,6 +389,13 @@ void LuaSync::sendLocalStates(Player& player, const std::string& cellDescription
         messages.push_back(std::move(state));
     }
     send(std::move(messages), &player);
+}
+
+std::filesystem::path LuaSync::npcDataPath(const Player& player)
+{
+    std::filesystem::path path = playerStatePath(player);
+    path.replace_extension(".npcs.txt");
+    return path;
 }
 
 std::filesystem::path LuaSync::clientGlobalStatePath(const Player& player)
@@ -578,10 +592,11 @@ void LuaSync::processMessages(Player& sender, const mwmp::BaseWorldstate& worlds
             }
             case LuaMessage::CLIENT_GLOBAL_STATE:
             case LuaMessage::PLAYER_STATE:
+            case LuaMessage::PLAYER_NPC_DATA:
             {
-                const std::filesystem::path path = message.kind == LuaMessage::PLAYER_STATE
-                    ? playerStatePath(sender)
-                    : clientGlobalStatePath(sender);
+                const std::filesystem::path path = message.kind == LuaMessage::PLAYER_STATE ? playerStatePath(sender)
+                    : message.kind == LuaMessage::PLAYER_NPC_DATA                         ? npcDataPath(sender)
+                                                                                           : clientGlobalStatePath(sender);
                 std::error_code ec;
                 std::filesystem::create_directories(path.parent_path(), ec);
                 std::ofstream out(path, std::ios::binary | std::ios::trunc);
@@ -633,8 +648,49 @@ void LuaSync::processMessages(Player& sender, const mwmp::BaseWorldstate& worlds
     }
 }
 
+namespace
+{
+    /*
+        A client mode global script runs on every client, so one that changes every player (or every actor in a
+        loop) sends the same forwarded call from each client. The same call from another client a moment later is
+        that duplicate; the same call twice from one client is the script's own doing and is kept.
+    */
+    bool isRepeatedByAnotherClient(const Player& sender, const LuaMessage& message)
+    {
+        using Clock = std::chrono::steady_clock;
+        struct Recent
+        {
+            uint64_t mSender;
+            Clock::time_point mTime;
+        };
+        static std::map<std::string, Recent> recent;
+        constexpr auto window = std::chrono::milliseconds(1500);
+
+        const Clock::time_point now = Clock::now();
+        std::erase_if(recent, [&](const auto& entry) { return now - entry.second.mTime > window; });
+
+        std::string key = message.name;
+        key += '\x1f';
+        key += message.target.toString();
+        key += '\x1f';
+        key += message.data;
+        auto found = recent.find(key);
+        if (found != recent.end() && found->second.mSender != sender.guid.g)
+            return true;
+        recent[std::move(key)] = Recent{ sender.guid.g, now };
+        return false;
+    }
+}
+
 void LuaSync::routeLocalEvent(Player& sender, const LuaMessage& message)
 {
+    if (message.kind == LuaMessage::REMOTE_CALL && isRepeatedByAnotherClient(sender, message))
+    {
+        LOG_MESSAGE_SIMPLE(TimedLog::LOG_VERBOSE, "Dropping Lua call %s for %s, which another client sent already",
+            message.name.c_str(), message.target.toString().c_str());
+        return;
+    }
+
     Player* recipient = nullptr;
 
     if (message.target.kind == mwmp::NetObjectId::PLAYER)

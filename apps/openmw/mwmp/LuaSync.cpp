@@ -1,4 +1,5 @@
 #include "LuaSync.hpp"
+#include "NpcMemory.hpp"
 
 #include <yaml-cpp/yaml.h>
 
@@ -97,6 +98,7 @@ bool LuaSync::isEnabled()
 
 void LuaSync::clear()
 {
+    NpcMemory::clear();
     mHasConfig = false;
     mIsAuthority = false;
     mStartedGlobalScripts = false;
@@ -411,6 +413,14 @@ void LuaSync::sendAuthorityEvents(float dt)
     LOG_MESSAGE_SIMPLE(TimedLog::LOG_INFO, "Lua authority mode scripts handle %zu global events", names.size());
 }
 
+void LuaSync::sendNpcMemory(std::string data)
+{
+    LuaMessage message;
+    message.kind = LuaMessage::PLAYER_NPC_DATA;
+    message.data = std::move(data);
+    queue(std::move(message));
+}
+
 void LuaSync::onRemoteCall(const MWWorld::Ptr& target, const std::string& op, const std::string& data)
 {
     LuaMessage message;
@@ -713,6 +723,9 @@ void LuaSync::updateLua(float dt)
                     mHasPendingClientGlobalState = true;
                     mLastClientGlobalState = message.data;
                     break;
+                case LuaMessage::PLAYER_NPC_DATA:
+                    NpcMemory::receive(message.data);
+                    break;
                 case LuaMessage::PLAYER_STATE:
                     lua->mpLoadPlayerScripts(message.data);
                     mLastPlayerState = message.data;
@@ -847,7 +860,10 @@ void LuaSync::updateLua(float dt)
 
         const std::string* state = (mIsAuthority && mHasPendingAuthorityState) ? &mPendingAuthorityState : nullptr;
         const std::string* clientState = mHasPendingClientGlobalState ? &mPendingClientGlobalState : nullptr;
-        lua->mpStartGlobalScripts(mIsAuthority, state, clientState);
+        // The server's storage snapshot came with the policy; this player's own settings fill its gaps
+        if (!mStartedGlobalScripts)
+            lua->mpRestoreLocalSettings();
+        const bool newWorld = lua->mpStartGlobalScripts(mIsAuthority, state, clientState);
         mHasPendingClientGlobalState = false;
         mPendingClientGlobalState.clear();
         mStartedGlobalScripts = true;
@@ -857,6 +873,9 @@ void LuaSync::updateLua(float dt)
         // A new authority announces its scripts' events on its next update
         mSentAuthorityEvents.clear();
         mAuthorityEventsTimer = 1000.f;
+        // The server gets the new world's state at once, so a new authority doesn't start the world again
+        if (newWorld)
+            sendGlobalState();
     }
 
     if (mIsAuthority && mStartedGlobalScripts && hasAuthorityModeScripts())
@@ -898,8 +917,10 @@ void LuaSync::sendGlobalState()
     queue(std::move(message));
 }
 
-void LuaSync::update(float /*dt*/)
+void LuaSync::update(float dt)
 {
+    NpcMemory::update(dt);
+
     std::vector<LuaMessage> outgoing;
     {
         std::lock_guard lock(mMutex);

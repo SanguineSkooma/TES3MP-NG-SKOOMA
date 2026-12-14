@@ -24,6 +24,9 @@
     Include additional headers for multiplayer purposes
 */
 #include "../../mwmp/LuaWorldSync.hpp"
+#include "../../mwmp/LuaRemoteCall.hpp"
+#include "../../mwmp/PlayerList.hpp"
+#include "../../mwmp/DedicatedPlayer.hpp"
 /*
     End of tes3mp addition
 */
@@ -123,9 +126,19 @@ namespace
 
 namespace MWLua
 {
+    /*
+        tes3mp change: other players are players too. The journal and topics are the world's (shared by the server),
+        so reading or changing them through another player is the same as through this one; what only that player's
+        client has is changed there (isOtherPlayer)
+    */
+    static bool isOtherPlayer(const Object& player)
+    {
+        return mwmp::PlayerList::isDedicatedPlayer(player.ptr());
+    }
+
     static void verifyPlayer(const Object& player)
     {
-        if (player.ptr() != MWBase::Environment::get().getWorld()->getPlayerPtr())
+        if (player.ptr() != MWBase::Environment::get().getWorld()->getPlayerPtr() && !isOtherPlayer(player))
             throw std::runtime_error("The argument must be a player!");
     }
 
@@ -399,22 +412,36 @@ namespace MWLua
         MWBase::InputManager* input = MWBase::Environment::get().getInputManager();
         player["getControlSwitch"] = [input](const Object& object, std::string_view key) {
             verifyPlayer(object);
+            if (isOtherPlayer(object))
+                return true; // tes3mp: only that player's client knows
             return input->getControlSwitch(key);
         };
-        player["setControlSwitch"] = [input](const Object& object, std::string_view key, bool v) {
+        player["setControlSwitch"] = [input, context](const Object& object, std::string_view key, bool v) {
             verifyPlayer(object);
             if (object.isLObject() && !object.isSelfObject())
                 throw std::runtime_error("Only player and global scripts can toggle control switches.");
+            if (isOtherPlayer(object))
+            {
+                mwmp::forwardLuaCall(context, object.ptr(), "MP.setControlSwitch", std::string(key), v);
+                return;
+            }
             input->toggleControlSwitch(key, v);
         };
         player["isTeleportingEnabled"] = [](const Object& object) -> bool {
             verifyPlayer(object);
+            if (isOtherPlayer(object))
+                return true; // tes3mp: only that player's client knows
             return MWBase::Environment::get().getWorld()->isTeleportingEnabled();
         };
-        player["setTeleportingEnabled"] = [](const Object& object, bool state) {
+        player["setTeleportingEnabled"] = [context](const Object& object, bool state) {
             verifyPlayer(object);
             if (object.isLObject() && !object.isSelfObject())
                 throw std::runtime_error("Only player and global scripts can toggle teleportation.");
+            if (isOtherPlayer(object))
+            {
+                mwmp::forwardLuaCall(context, object.ptr(), "MP.setTeleportingEnabled", state);
+                return;
+            }
             MWBase::Environment::get().getWorld()->enableTeleporting(state);
         };
         player["addTopic"] = [](const Object& object, std::string_view topicId) {
@@ -439,6 +466,8 @@ namespace MWLua
         };
         player["sendMenuEvent"] = [context](const Object& object, std::string eventName, const sol::object& eventData) {
             verifyPlayer(object);
+            if (isOtherPlayer(object))
+                return; // tes3mp: menu scripts belong to each player's own client
             context.mLuaEvents->addMenuEvent({ std::move(eventName), LuaUtil::serialize(eventData) });
         };
 
@@ -446,10 +475,16 @@ namespace MWLua
             const MWWorld::Class& cls = o.ptr().getClass();
             return cls.getNpcStats(o.ptr()).getBounty();
         };
-        player["setCrimeLevel"] = [](const Object& o, int amount) {
+        player["setCrimeLevel"] = [context](const Object& o, int amount) {
             verifyPlayer(o);
             if (!o.isGObject())
                 throw std::runtime_error("Only global scripts can change crime level");
+            // tes3mp addition: a player's bounty is kept by that player's client
+            if (isOtherPlayer(o))
+            {
+                mwmp::forwardLuaCall(context, o.ptr(), "MP.setCrimeLevel", amount);
+                return;
+            }
             const MWWorld::Class& cls = o.ptr().getClass();
             cls.getNpcStats(o.ptr()).setBounty(amount);
             if (amount == 0)
@@ -467,7 +502,7 @@ namespace MWLua
                     { "Trespassing", MWBase::MechanicsManager::OffenseType::OT_Trespassing },
                     { "SleepingInOwnedBed", MWBase::MechanicsManager::OffenseType::OT_SleepingInOwnedBed },
                     { "Pickpocket", MWBase::MechanicsManager::OffenseType::OT_Pickpocket } }));
-        player["_runStandardCommitCrime"] = [](const Object& o, const sol::optional<Object> victim, int type,
+        player["_runStandardCommitCrime"] = [context](const Object& o, const sol::optional<Object> victim, int type,
                                                 std::string_view faction, int arg = 0, bool victimAware = false) {
             verifyPlayer(o);
             if (victim.has_value() && !victim->ptrOrEmpty().isEmpty())
@@ -485,6 +520,16 @@ namespace MWLua
             MWWorld::Ptr victimObj = nullptr;
             if (victim.has_value())
                 victimObj = victim->ptrOrEmpty();
+            // tes3mp addition: a crime is reported, witnessed and punished on the criminal's own client
+            if (isOtherPlayer(o))
+            {
+                sol::object victimArg = victimObj.isEmpty()
+                    ? sol::object(sol::lua_nil)
+                    : sol::make_object(context.sol(), GObject(victimObj));
+                mwmp::forwardLuaCall(
+                    context, o.ptr(), "MP.commitCrime", victimArg, type, factionId.serializeText(), arg, victimAware);
+                return false;
+            }
             return MWBase::Environment::get().getMechanicsManager()->commitCrime(o.ptr(), victimObj,
                 static_cast<MWBase::MechanicsManager::OffenseType>(type), factionId, arg, victimAware);
         };
@@ -492,12 +537,23 @@ namespace MWLua
         player["birthSigns"] = initBirthSignRecordBindings(context);
         player["getBirthSign"] = [](const Object& object) -> std::string {
             verifyPlayer(object);
+            if (isOtherPlayer(object))
+            {
+                const mwmp::DedicatedPlayer* other = mwmp::PlayerList::getPlayer(object.ptr());
+                return other ? ESM::RefId::stringRefId(other->birthsign).serializeText() : std::string();
+            }
             return MWBase::Environment::get().getWorld()->getPlayer().getBirthSign().serializeText();
         };
-        player["setBirthSign"] = [](const Object& object, const sol::object& recordOrId) {
+        player["setBirthSign"] = [context](const Object& object, const sol::object& recordOrId) {
             verifyPlayer(object);
             if (!object.isGObject())
                 throw std::runtime_error("Only global scripts can change birth signs");
+            if (isOtherPlayer(object))
+            {
+                mwmp::forwardLuaCall(
+                    context, object.ptr(), "MP.setBirthSign", toBirthSignId(recordOrId).serializeText());
+                return;
+            }
             MWBase::Environment::get().getWorld()->getPlayer().setBirthSign(toBirthSignId(recordOrId));
         };
     }

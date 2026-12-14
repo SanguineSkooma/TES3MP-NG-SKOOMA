@@ -25,6 +25,7 @@
 #include "../../mwmp/LuaWorldSync.hpp" // tes3mp addition
 #include "../../mwmp/LuaRemoteCall.hpp" // tes3mp addition
 #include "../../mwmp/PlayerList.hpp" // tes3mp addition
+#include "../../mwmp/NpcMemory.hpp" // tes3mp addition
 
 namespace sol
 {
@@ -181,7 +182,9 @@ namespace
 
     void verifyPlayer(const MWLua::Object& o)
     {
-        if (o.ptr() != MWBase::Environment::get().getWorld()->getPlayerPtr())
+        // tes3mp change: other players are players too; what an NPC thinks of them is on their own client
+        if (o.ptr() != MWBase::Environment::get().getWorld()->getPlayerPtr()
+            && !mwmp::PlayerList::isDedicatedPlayer(o.ptr()))
             throw std::runtime_error("The argument must be a player!");
     }
 
@@ -307,25 +310,41 @@ namespace MWLua
             return cls.getNpcStats(o.ptr()).getBaseDisposition();
         };
 
-        npc["setBaseDisposition"] = [](Object& o, const Object& player, int value) {
+        /*
+            tes3mp change: an NPC's disposition on a client is what it thinks of that client's player, kept for the
+            player by the server (mwmp/NpcMemory.hpp). A change towards another player is made on that player's client
+        */
+        npc["setBaseDisposition"] = [context](Object& o, const Object& player, int value) {
             if (o.isLObject() && !o.isSelfObject())
                 throw std::runtime_error("Local scripts can modify only self");
 
             const MWWorld::Class& cls = o.ptr().getClass();
             verifyPlayer(player);
             verifyNpc(cls);
+            if (mwmp::PlayerList::isDedicatedPlayer(player.ptr()))
+            {
+                mwmp::forwardLuaCall(context, player.ptr(), "MP.setDisposition", GObject(o.ptr()), value, false);
+                return;
+            }
             cls.getNpcStats(o.ptr()).setBaseDisposition(value);
+            mwmp::LuaWorldSync::post([npc = GObject(o.ptr())] { mwmp::NpcMemory::dispositionChanged(npc.ptr()); });
         };
 
-        npc["modifyBaseDisposition"] = [](Object& o, const Object& player, int value) {
+        npc["modifyBaseDisposition"] = [context](Object& o, const Object& player, int value) {
             if (o.isLObject() && !o.isSelfObject())
                 throw std::runtime_error("Local scripts can modify only self");
 
             const MWWorld::Class& cls = o.ptr().getClass();
             verifyPlayer(player);
             verifyNpc(cls);
+            if (mwmp::PlayerList::isDedicatedPlayer(player.ptr()))
+            {
+                mwmp::forwardLuaCall(context, player.ptr(), "MP.setDisposition", GObject(o.ptr()), value, true);
+                return;
+            }
             auto& stats = cls.getNpcStats(o.ptr());
             stats.setBaseDisposition(stats.getBaseDisposition() + value);
+            mwmp::LuaWorldSync::post([npc = GObject(o.ptr())] { mwmp::NpcMemory::dispositionChanged(npc.ptr()); });
         };
 
         npc["createRecordDraft"] = tableToNPC;

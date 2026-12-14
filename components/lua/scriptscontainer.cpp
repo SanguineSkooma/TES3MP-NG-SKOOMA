@@ -581,6 +581,9 @@ namespace LuaUtil
 
             for (const auto& [scriptId, scriptInfo] : scripts)
             {
+                // tes3mp addition: scripts held back until mpStartScripts (see mpSetAutoStartFilter)
+                if (mMpAutoStartFilter && scriptInfo.mSavedData == nullptr && !mMpAutoStartFilter(scriptId))
+                    continue;
                 std::optional<sol::function> onInit, onLoad;
                 if (!addScript(view, scriptId, onInit, onLoad))
                     continue;

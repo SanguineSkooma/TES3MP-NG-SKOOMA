@@ -333,6 +333,18 @@ void Cell::readSpellsActive(ActorList& actorList)
 
 void Cell::readAi(ActorList& actorList)
 {
+    /*
+        tes3mp addition: AI another player's script started (a follower, an escort, a dismissal) applies to the
+        actors this client simulates; their AI runs here, and the other clients follow their movement
+    */
+    for (const auto &baseActor : actorList.baseActors)
+    {
+        std::string mapIndex = Main::get().getCellController()->generateMapIndex(baseActor);
+        auto local = localActors.find(mapIndex);
+        if (local != localActors.end())
+            DedicatedActor::applyAiPackage(local->second->getPtr(), baseActor);
+    }
+
     initializeDedicatedActors(actorList);
 
     if (dedicatedActors.empty()) return;

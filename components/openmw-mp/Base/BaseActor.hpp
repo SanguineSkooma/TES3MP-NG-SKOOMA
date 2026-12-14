@@ -87,7 +87,12 @@ namespace mwmp
             ESCORT = 3,
             FOLLOW = 4,
             TRAVEL = 5,
-            WANDER = 6
+            WANDER = 6,
+            // tes3mp addition: an AI setting (hello, fight, flee, alarm) set by a script; aiDistance is the
+            // setting, aiDuration its value
+            SET_AI_SETTING = 7,
+            // tes3mp addition: StopCombat from a script
+            STOP_COMBAT = 8
         };
 
         RakNet::RakNetGUID guid;

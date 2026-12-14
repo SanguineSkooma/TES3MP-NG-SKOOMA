@@ -395,7 +395,10 @@ namespace mwmp
             CLIENT_GLOBAL_STATE = 14,
             // data is the names of the events that the authority's authority mode global scripts handle, one per
             // line. Authority -> server -> every client, so the others only forward the global events it can use
-            AUTHORITY_EVENTS = 15
+            AUTHORITY_EVENTS = 15,
+            // data is what NPCs think of the player, one "key\tvalue" per line (mwmp/NpcMemory.hpp). Client ->
+            // server whenever it changes, server -> client on login; the server keeps it for each player
+            PLAYER_NPC_DATA = 16
         };
 
         enum Flags : uint8_t

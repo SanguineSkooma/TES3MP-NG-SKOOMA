@@ -308,6 +308,63 @@ void LuaWorldSync::containerChanged(const MWWorld::Ptr& container, const MWWorld
     objectList->sendContainer();
 }
 
+LuaWorldSync::ItemData LuaWorldSync::captureItemData(const MWWorld::Ptr& item)
+{
+    ItemData data;
+    if (item.isEmpty())
+        return data;
+    data.mCharge = item.getCellRef().getCharge();
+    data.mEnchantmentCharge = item.getCellRef().getEnchantmentCharge();
+    data.mSoul = item.getCellRef().getSoul();
+    return data;
+}
+
+void LuaWorldSync::itemDataChanged(const MWWorld::Ptr& item, const ItemData& before)
+{
+    if (!isActive() || item.isEmpty() || item.getContainerStore() == nullptr)
+        return;
+    const ItemData after = captureItemData(item);
+    if (after.mCharge == before.mCharge && after.mEnchantmentCharge == before.mEnchantmentCharge
+        && after.mSoul == before.mSoul)
+        return;
+    const int count = item.getCellRef().getCount();
+    if (count <= 0)
+        return;
+
+    mwmp::Item removed = MechanicsHelper::getItem(item, count);
+    removed.charge = before.mCharge;
+    removed.enchantmentCharge = before.mEnchantmentCharge;
+    removed.soul = before.mSoul.serializeText();
+
+    const MWWorld::Ptr owner = item.getContainerStore()->getPtr();
+    if (owner == MWBase::Environment::get().getWorld()->getPlayerPtr())
+    {
+        localPlayer()->sendItemChange(MechanicsHelper::getItem(item, count), InventoryChanges::ADD);
+        localPlayer()->sendItemChange(removed, InventoryChanges::REMOVE);
+        return;
+    }
+    if (!inMultiplayerCell(owner) || !isSynced(owner) || isPlayer(owner))
+        return;
+
+    {
+        ObjectList* objectList = prepare(owner);
+        objectList->action = BaseObjectList::REMOVE;
+        objectList->containerSubAction = BaseObjectList::NONE;
+        BaseObject baseObject = objectList->getBaseObjectFromPtr(owner);
+        ContainerItem old;
+        old.refId = removed.refId;
+        old.count = 0;
+        old.actionCount = count;
+        old.charge = removed.charge;
+        old.enchantmentCharge = removed.enchantmentCharge;
+        old.soul = removed.soul;
+        baseObject.containerItems.push_back(old);
+        objectList->addBaseObject(baseObject);
+        objectList->sendContainer();
+    }
+    containerChanged(owner, item, count, true);
+}
+
 void LuaWorldSync::lockChanged(const MWWorld::Ptr& ptr, int lockLevel)
 {
     if (!isActive() || !inMultiplayerCell(ptr) || !isSynced(ptr))

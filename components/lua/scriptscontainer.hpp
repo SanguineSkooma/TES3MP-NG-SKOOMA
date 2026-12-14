@@ -184,6 +184,11 @@ namespace LuaUtil
         // tes3mp addition: starts the auto started scripts that `filter` accepts and aren't running yet, each once:
         // with "onLoad" and its timers when `savedScripts` has its state, else with "onInit". Also starts the scripts
         // of `savedScripts` that were added at runtime, when `filter` accepts them
+        // tes3mp addition: while set, loading this container starts only the auto-start scripts it accepts; the
+        // others wait for mpStartScripts. Multiplayer holds mods' scripts until the global scripts have started
+        // tes3mp addition: load() defers starting the scripts until they are first used; this starts them now
+        void mpEnsureLoaded() { ensureLoaded(); }
+        void mpSetAutoStartFilter(std::function<bool(int)> filter) { mMpAutoStartFilter = std::move(filter); }
         void mpStartScripts(const std::function<bool(int)>& filter, const ESM::LuaScripts& savedScripts);
 
         // Callbacks for serializable timers should be registered in advance.
@@ -403,6 +408,7 @@ namespace LuaUtil
         friend class ScriptTracker;
 
         static int64_t sInstanceCount; // debug information, shown in Lua profiler
+        std::function<bool(int)> mMpAutoStartFilter; // tes3mp addition
     };
 }
 

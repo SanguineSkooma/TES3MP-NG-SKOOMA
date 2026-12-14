@@ -118,7 +118,10 @@ on other clients.
   a script writes travel once.
   `section:reset()` becomes a reset followed by one write per key.
 * Temporary sections stay on each client: they hold per-client runtime data such as settings groups.
-* In multiplayer the client neither loads nor saves `global_storage.bin`: the server's snapshot replaces it.
+* In multiplayer the server's snapshot replaces `global_storage.bin`, with one exception: the player's own mod
+  settings (persistent sections whose names start with `Settings`) that the server has no value for are kept and
+  sent to the server, so a new or reset server starts from the first players' settings instead of the defaults.
+  World state that mods keep in other sections isn't, so a reset server doesn't get an old world's state back.
 * `storage.playerSection` stays on each client, as in single player.
 
 ## Engine handlers of global scripts
@@ -133,6 +136,11 @@ object (the cell's authority, or the actor's), so an object that becomes active 
 handled once: loot mods fill a container once, effects are placed once. Until the server names the cell's authority,
 the event waits; if no authority is named within about 10 seconds, the client handles it anyway.
 `authority` mode scripts get these events as before.
+
+`onNewGame` can't follow each client's own new game, which every client starts when it joins. It runs once per world
+for `authority` mode scripts, on the authority, when the server has no saved state of them yet (the new state is sent
+to the server at once), and once per character for `client` mode scripts, on that player's client, when the server
+has no saved state of that player's `client` mode scripts yet.
 
 `onDropped(object, actor)` and `onPlaced(object, actor)` (from later OpenMW versions) fire on the client of the player
 who dropped an item from the inventory, at the player's feet or placed with the cursor, once the server has sent the
@@ -198,6 +206,7 @@ Changes are only sent for objects in cells the server tracks, and for objects th
 | `object:teleport` | Actors: ActorCellChange. Other objects in the same cell: ObjectMove and ObjectRotate, which CoreScripts keeps (`OnObjectMove`, `OnObjectRotate`), unless the object stays where it was. To another cell: ObjectDelete and ObjectPlace. A move before the server answered the object's placement is sent after the answer, so placing an object and adjusting it (as Inventory Extender does when dropping items) makes one object |
 | `object:remove` | ObjectDelete, or Container REMOVE for an item in a container |
 | `object:moveInto(container)` | Container ADD |
+| `types.Item.itemData(item)` `condition`, `enchantmentCharge`, `soul`, and the older `types.Item.setEnchantmentCharge`, `types.Miscellaneous.setSoul` | Items in the world: an `ITEM_DATA` message. Items in the local player's inventory: PlayerInventory REMOVE of the old item and ADD of the new one. Items in containers and NPC inventories: Container REMOVE and ADD |
 | `object.enabled = ` | ObjectState, when it changes |
 | `object:setScale` | ObjectScale, when it changes |
 | `types.Lockable.lock`, `unlock`, `setTrapSpell(nil)` | ObjectLock, ObjectTrap |
@@ -253,6 +262,16 @@ global scripts' context; its usual sync shares the result. Forwarded calls:
 * `types.Actor.activeEffects(actor)`: `remove`, `set`, `modify`
 * on other players: `types.NPC.setFactionRank`, `modifyFactionRank`, `joinFaction`, `leaveFaction`,
   `setFactionReputation`, `modifyFactionReputation`, `expel`, `clearExpelled`
+* on other players: `item:moveInto(types.Actor.inventory(player))` (the item is removed here as usual and added to
+  that player's inventory, with its condition, charge and soul), `item:remove()` and moving or teleporting an item
+  out of their inventory, and `player:teleport(...)`
+
+A `client` mode script runs on every client, so one that changes every player sends the same call from each client.
+The server drops a forwarded call that another client sent in the last 1.5 seconds with the same name, target and
+arguments; the same call twice from one client is kept.
+
+An `authority` mode script still only sees the equipped items of other players' inventories, since their clients
+keep them; scripts that work with players' inventories belong in `client` mode.
 
 Stats, equipment and AI stats can only be changed by the actor's own local scripts (`openmw.self`), which run on
 the client that simulates it, so they need no forwarding. NPC disposition and the factions of NPCs aren't
@@ -265,7 +284,8 @@ players are TES3MP DedicatedPlayers, which the engine treats as NPCs (they get N
 scripts see them as players: `object.type` is `types.Player` and `types.Player.objectIsInstance` is true, so mods can
 tell players from NPCs, send them events (delivered to their own client) and target them with AI packages.
 `types.Player` functions that only make sense for the local player (quests, controls, UI modes, crime level)
-still refuse other players.
+still refuse other players. Mod NPC scripts don't start on other players' characters, and `object:addScript` on
+them does nothing: their own client runs their character's scripts.
 
 ## Records created by Lua
 
@@ -287,3 +307,54 @@ and items of these records are then synchronized like any other.
 A single `ID_LUA_MESSAGE` worldstate packet carries a list of messages: `kind`, `flags`, `name`, `key`, `target`,
 `cell` and a binary payload. Events and storage values use OpenMW's Lua serialization format with network object ids.
 The authority's saved state is a list of `(path, data, timers)` entries, and the server stores it as an opaque blob.
+
+## Engine changes beyond Lua
+
+Gameplay that one client decides and the others must follow, made consistent in 0.51.6:
+
+* Spells and enchanted items cast on an actor carry that target in the cast packet, and the other clients cast at
+  it instead of working out a target from where the caster faces on their screen. Clients before 0.51.6 send no
+  target, and their casts still guess.
+* AI that mwscript starts (dialogue results, quest and object scripts) is sent for every package: `AiFollow`,
+  `AiEscort`, `AiEscortCell` (without its cell), `AiTravel`, `AiWander` (also how scripts dismiss followers),
+  `AiActivate` and `StartCombat`. The client that simulates the actor applies it, so a follower, escort or attack
+  works whichever player's dialogue started it.
+* `AddItem` and `RemoveItem` in dialogue results on NPCs and containers in the world are sent as Container packets
+  with the dialogue origin, which CoreScripts keeps and relays to the other players.
+* Items given to or taken from a companion through the companion share window are sent as Container packets.
+* Container packets with items whose record this client doesn't have (a record another client's Lua created) skip
+  those items instead of stopping the frame.
+* What NPCs think of each player is kept per player. An NPC's base disposition on a client is what it thinks of that
+  client's player; persuasion, bribes, crimes, `ModDisposition`/`SetDisposition` and Lua's
+  `types.NPC.setBaseDisposition`/`modifyBaseDisposition` change it there. The client sends the values it changed to
+  the server (`PLAYER_NPC_DATA`, saved as `lua/players/<name>.npcs.txt`), which sends them back on login, and they
+  are applied whenever the NPC's stats are created. Before 0.51.6 they reset whenever the cell was reloaded.
+* Lua writes to the local variables of an mwscript the server synchronizes (`clientScriptSettings`) are sent like the
+  mwscript's own changes.
+* The local variables an mwscript changes are sent together once that run of the script is over, one packet per run.
+  A variable set and reset in the same run is not sent, so another client can't act on a step that never stuck.
+  Float timers are still only sent when they pass a whole number.
+* `SetHello`, `SetFight`, `SetFlee`, `SetAlarm` and their `Mod` versions are sent as `ActorAI` packets
+  (`SET_AI_SETTING`), and `StopCombat` as `STOP_COMBAT`. The client that simulates the actor applies them, so an NPC
+  a dialogue makes hostile or calms down behaves that way whichever player talked to it.
+* A bare `Lock` on an object unlocked earlier locks it again at its old level, and is sent. Before 0.51.6 it did
+  nothing in multiplayer, not even on the client whose script ran it.
+* `OnDeath` is true only on the client that simulated the actor when it died. Death scripts used to run once per
+  player who had the actor loaded, adding items, spawning creatures and advancing quests several times.
+* Actors this client simulates move and animate when any player is within the actors processing range, not only the
+  local player. Before, an NPC stood still next to another player when the player whose client runs its cell was far
+  away.
+
+## Other players in `types.Player` and `types.NPC`
+
+Functions that take a player accept other players too (they used to raise "The argument must be a player!", which
+stopped scripts that go through `world.players`):
+
+* `journal`, `quests` and `addTopic` use the shared journal and topics, the same as for the local player.
+* `setCrimeLevel`, `_runStandardCommitCrime` (and the crime interface on it), `setControlSwitch`,
+  `setTeleportingEnabled`, `setBirthSign`, and `types.NPC.setBaseDisposition`/`modifyBaseDisposition`, are sent to
+  that player's client as `MP.` calls and made there; `_runStandardCommitCrime` returns false here.
+* `getBirthSign` returns the other player's sign; `getControlSwitch` and `isTeleportingEnabled` return true, since
+  only that player's client knows; `sendMenuEvent` does nothing, since menu scripts are each client's own.
+* `types.NPC.getDisposition` and `getBaseDisposition` for another player return what the NPC thinks of this
+  client's player.

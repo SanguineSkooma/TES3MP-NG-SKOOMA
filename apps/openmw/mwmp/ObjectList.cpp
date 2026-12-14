@@ -1,3 +1,5 @@
+#include <algorithm>
+
 #include <components/misc/resourcehelpers.hpp>
 #include "../mwworld/worldmodel.hpp"
 #include "../mwbase/luamanager.hpp"
@@ -230,6 +232,20 @@ void ObjectList::editContainers(MWWorld::CellStore* cellStore)
                 if (LuaSync::isLocalOnlyRecordId(containerItem.refId))
                     continue;
 
+                /*
+                    tes3mp addition
+
+                    A record another client's Lua created that hasn't reached this client (or never will) would stop
+                    the whole frame here
+                */
+                if ((action == BaseObjectList::SET || action == BaseObjectList::ADD)
+                    && MWBase::Environment::get().getWorld()->getStore().find(Utils::toRefId(containerItem.refId)) == 0)
+                {
+                    LOG_APPEND(TimedLog::LOG_WARN, "- Skipping container item %s, which has no record here",
+                        containerItem.refId.c_str());
+                    continue;
+                }
+
                 if (action == BaseObjectList::SET || action == BaseObjectList::ADD)
                 {
                     // Create a ManualRef to be able to set item charge
@@ -272,8 +288,14 @@ void ObjectList::editContainers(MWWorld::CellStore* cellStore)
                                 {
                                     MWWorld::InventoryStore& invStore = ptrFound.getClass().getInventoryStore(ptrFound);
 
-                                    if (invStore.isEquipped(itemPtr))
-                                        invStore.unequipItemQuantity(itemPtr, containerItem.count);
+                                    /*
+                                        tes3mp change (minor): unequip what is removed. OpenMW 0.51 throws for a count
+                                        of 0 (a REMOVE's count can be), which ended the frame and left the corpse or
+                                        container with the items another player took
+                                    */
+                                    const int unequipCount = std::min(containerItem.actionCount, itemPtr.getCellRef().getCount());
+                                    if (unequipCount > 0 && invStore.isEquipped(itemPtr))
+                                        invStore.unequipItemQuantity(itemPtr, unequipCount);
                                 }
 
                                 bool isDragResolved = false;
@@ -516,6 +538,14 @@ void ObjectList::spawnObjects(MWWorld::CellStore* cellStore)
                 placed.getCellRef().setMpNum(baseObject.mpNum);
                 continue;
             }
+        }
+
+        // tes3mp addition: an actor whose record hasn't reached this client can't be spawned here
+        if (!ptrFound
+            && MWBase::Environment::get().getWorld()->getStore().find(Utils::toRefId(baseObject.refId)) == 0)
+        {
+            LOG_APPEND(TimedLog::LOG_WARN, "- Not spawning %s, which has no record here", baseObject.refId.c_str());
+            continue;
         }
 
         // Only create this object if it doesn't already exist

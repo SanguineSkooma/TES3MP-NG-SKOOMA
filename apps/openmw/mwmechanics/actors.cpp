@@ -1,5 +1,6 @@
 #include "actors.hpp"
 
+#include <algorithm>
 #include <array>
 #include <optional>
 
@@ -79,6 +80,33 @@
 
 namespace
 {
+    /*
+        Start of tes3mp addition
+
+        Distance from an actor this client runs to the nearest player: the local player or another player in the same
+        worldspace. The cell authority may be far from an actor that stands next to another player, and that actor
+        must still move and animate there
+    */
+    float mpNearestPlayerDistance(const MWWorld::Ptr& actor, const osg::Vec3f& playerPos)
+    {
+        const osg::Vec3f actorPos = actor.getRefData().getPosition().asVec3();
+        float best = (playerPos - actorPos).length();
+        if (!mwmp::Main::isInitialized() || !actor.isInCell()
+            || !mwmp::Main::get().getCellController()->isLocalActor(actor))
+            return best;
+        const ESM::RefId worldSpace = actor.getCell()->getCell()->getWorldSpace();
+        for (const MWWorld::Ptr& other : mwmp::PlayerList::getPlayerPtrs())
+        {
+            if (other.getCell()->getCell()->getWorldSpace() != worldSpace)
+                continue;
+            best = std::min(best, (other.getRefData().getPosition().asVec3() - actorPos).length());
+        }
+        return best;
+    }
+    /*
+        End of tes3mp addition
+    */
+
 
     bool isConscious(const MWWorld::Ptr& ptr)
     {
@@ -1819,8 +1847,9 @@ namespace MWMechanics
             {
                 if (actor.isInvalid())
                     continue;
-                const float dist = (playerPos - actor.getPtr().getRefData().getPosition().asVec3()).length();
                 const bool isPlayer = actor.getPtr() == player;
+                // tes3mp change: an actor run here also moves near another player
+                const float dist = isPlayer ? 0.f : mpNearestPlayerDistance(actor.getPtr(), playerPos);
                 CreatureStats& stats = actor.getPtr().getClass().getCreatureStats(actor.getPtr());
                 // Actors with active AI should be able to move.
                 bool alwaysActive = false;

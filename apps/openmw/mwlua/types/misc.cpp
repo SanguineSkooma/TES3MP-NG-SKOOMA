@@ -11,6 +11,8 @@
 #include "apps/openmw/mwbase/environment.hpp"
 #include "apps/openmw/mwworld/esmstore.hpp"
 
+#include "../../mwmp/LuaWorldSync.hpp" // tes3mp addition
+
 namespace sol
 {
     template <>
@@ -86,7 +88,11 @@ namespace MWLua
                 throw std::runtime_error("Cannot use non-existent creature as a soul: " + std::string(soulId));
             }
 
+            // tes3mp addition: shared like itemData(item).soul
+            const mwmp::LuaWorldSync::ItemData before = mwmp::LuaWorldSync::captureItemData(object.ptr());
             object.ptr().getCellRef().setSoul(creature);
+            mwmp::LuaWorldSync::post(
+                [object, before] { mwmp::LuaWorldSync::itemDataChanged(object.ptr(), before); });
         };
         miscellaneous["getSoul"]
             = [](const Object& object) -> ESM::RefId { return object.ptr().getCellRef().getSoul(); };

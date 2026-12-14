@@ -23,6 +23,13 @@
     Include additional headers for multiplayer purposes
 */
 #include "../mwmp/LuaWorldSync.hpp"
+#include "../mwmp/Main.hpp"
+#include "../mwmp/Networking.hpp"
+#include "../mwmp/ObjectList.hpp"
+#include "../mwmp/LocalPlayer.hpp"
+#include "../mwmp/LuaSync.hpp"
+#include "../mwmp/PlayerList.hpp"
+#include <components/compiler/locals.hpp>
 /*
     End of tes3mp addition
 */
@@ -77,6 +84,43 @@ namespace sol
 namespace MWLua
 {
 
+    /*
+        tes3mp addition: a Lua change to a local variable of an mwscript the server synchronizes (its
+        clientScriptSettings) is sent like the same change made by the mwscript itself
+    */
+    static void sendLocalVariableNow(MWScriptRef& ref, char type, int index);
+
+    // Lua may run beside the main thread; packets are sent from it, once the change is applied
+    static void sendLocalVariable(const MWScriptRef& ref, char type, int index)
+    {
+        if (!ref.mObj || !mwmp::LuaSync::isEnabled() || !mwmp::Main::isValidPacketScript(ref.mId))
+            return;
+        mwmp::LuaWorldSync::post(
+            [copy = MWScriptRef(ref), type, index]() mutable { sendLocalVariableNow(copy, type, index); });
+    }
+
+    static void sendLocalVariableNow(MWScriptRef& ref, char type, int index)
+    {
+        const MWWorld::Ptr ptr = ref.mObj->ptr();
+        if (ptr.isEmpty() || !ptr.isInCell() || ptr.getCell()->getCell()->isEsm4()
+            || !mwmp::Main::get().getLocalPlayer()->isLoggedIn())
+            return;
+        const MWScript::Locals& locals = ref.getLocals();
+        mwmp::ObjectList* objectList = mwmp::Main::get().getNetworking()->getObjectList();
+        objectList->reset();
+        objectList->packetOrigin = mwmp::CLIENT_SCRIPT_LOCAL;
+        objectList->originClientScript = ref.mId.serializeText();
+        if (type == 's')
+            objectList->addClientScriptLocal(ptr, index, locals.mShorts.at(index), mwmp::VARIABLE_TYPE::SHORT);
+        else if (type == 'l')
+            objectList->addClientScriptLocal(ptr, index, locals.mLongs.at(index), mwmp::VARIABLE_TYPE::LONG);
+        else if (type == 'f')
+            objectList->addClientScriptLocal(ptr, index, locals.mFloats.at(index));
+        else
+            return;
+        objectList->sendClientScriptLocal();
+    }
+
     float getGlobalVariableValue(const std::string_view globalId)
     {
         char varType = MWBase::Environment::get().getWorld()->getGlobalVariableType(globalId);
@@ -107,6 +151,13 @@ namespace MWLua
         }
     }
 
+    // tes3mp addition: mwscript globals and scripts are shared by everyone, so any player may be named here
+    static bool mpIsAnyPlayer(const MWWorld::Ptr& ptr)
+    {
+        return ptr == MWBase::Environment::get().getWorld()->getPlayerPtr()
+            || (mwmp::Main::isInitialized() && mwmp::PlayerList::isDedicatedPlayer(ptr));
+    }
+
     sol::table initMWScriptBindings(const Context& context)
     {
         sol::state_view lua = context.sol();
@@ -114,7 +165,7 @@ namespace MWLua
 
         api["getGlobalScript"]
             = [](std::string_view recordId, sol::optional<GObject> player) -> sol::optional<MWScriptRef> {
-            if (player.has_value() && player->ptr() != MWBase::Environment::get().getWorld()->getPlayerPtr())
+            if (player.has_value() && !mpIsAnyPlayer(player->ptr()))
                 throw std::runtime_error("Second argument must either be a player or be missing");
             auto scriptId = ESM::RefId::deserializeText(recordId);
             if (MWBase::Environment::get().getScriptManager()->getGlobalScripts().getScriptIfPresent(scriptId))
@@ -123,7 +174,7 @@ namespace MWLua
                 return sol::nullopt;
         };
         api["getLocalScript"] = [](const GObject& obj, sol::optional<GObject> player) -> sol::optional<MWScriptRef> {
-            if (player.has_value() && player->ptr() != MWBase::Environment::get().getWorld()->getPlayerPtr())
+            if (player.has_value() && !mpIsAnyPlayer(player->ptr()))
                 throw std::runtime_error("Second argument must either be a player or be missing");
             auto scriptId = obj.ptr().getRefData().getLocals().getScriptId();
             if (scriptId.empty())
@@ -184,9 +235,13 @@ namespace MWLua
         mwscriptVars[sol::meta_function::new_index] = sol::overload(
             [](MWScriptVariables& s, std::string_view var, double val) {
                 MWScript::Locals& locals = s.mRef.getLocals();
-                if (!locals.setVar(s.mRef.mId, Misc::StringUtils::lowerCase(var), val))
+                const std::string name = Misc::StringUtils::lowerCase(var);
+                if (!locals.setVar(s.mRef.mId, name, val))
                     throw std::runtime_error(
                         "No variable \"" + std::string(var) + "\" in mwscript " + s.mRef.mId.toDebugString());
+                // tes3mp addition
+                const Compiler::Locals& declared = MWBase::Environment::get().getScriptManager()->getLocals(s.mRef.mId);
+                sendLocalVariable(s.mRef, declared.getType(name), declared.getIndex(name));
             },
             [](MWScriptVariables& s, std::size_t index, double val) {
                 auto& locals = s.mRef.getLocals();
@@ -195,17 +250,22 @@ namespace MWLua
                 if (index <= locals.mShorts.size())
                 {
                     locals.mShorts[index - 1] = static_cast<Interpreter::Type_Short>(val);
+                    sendLocalVariable(s.mRef, 's', static_cast<int>(index - 1)); // tes3mp addition
                     return;
                 }
                 index -= locals.mShorts.size();
                 if (index <= locals.mLongs.size())
                 {
                     locals.mLongs[index - 1] = static_cast<Interpreter::Type_Integer>(val);
+                    sendLocalVariable(s.mRef, 'l', static_cast<int>(index - 1)); // tes3mp addition
                     return;
                 }
                 index -= locals.mLongs.size();
                 if (index <= locals.mFloats.size())
+                {
                     locals.mFloats[index - 1] = static_cast<Interpreter::Type_Float>(val);
+                    sendLocalVariable(s.mRef, 'f', static_cast<int>(index - 1)); // tes3mp addition
+                }
             });
         mwscriptVars[sol::meta_function::pairs] = [](MWScriptVariables& s) {
             std::size_t index = 0;
@@ -287,7 +347,7 @@ namespace MWLua
         };
         globalStoreT[sol::meta_function::ipairs] = lua["ipairsForArray"].template get<sol::function>();
         api["getGlobalVariables"] = [globalStore](sol::optional<GObject> player) {
-            if (player.has_value() && player->ptr() != MWBase::Environment::get().getWorld()->getPlayerPtr())
+            if (player.has_value() && !mpIsAnyPlayer(player->ptr()))
                 throw std::runtime_error("First argument must either be a player or be missing");
 
             return globalStore;

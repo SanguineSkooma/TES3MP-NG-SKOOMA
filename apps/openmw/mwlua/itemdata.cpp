@@ -11,6 +11,7 @@
 
 #include "../mwbase/environment.hpp"
 #include "../mwmp/LuaSync.hpp" // tes3mp addition
+#include "../mwmp/LuaWorldSync.hpp" // tes3mp addition
 #include "../mwmechanics/spellutil.hpp"
 
 #include "../mwworld/class.hpp"
@@ -54,7 +55,12 @@ namespace MWLua
             {
                 if (mObject.isGObject())
                 {
+                    // tes3mp addition: items in inventories and containers, see LuaWorldSync::itemDataChanged
+                    const mwmp::LuaWorldSync::ItemData before = mwmp::LuaWorldSync::captureItemData(mObject.ptr());
                     setValue({}, prop, mObject.ptr(), value);
+                    mwmp::LuaWorldSync::post([item = GObject(mObject.ptr()), before] {
+                        mwmp::LuaWorldSync::itemDataChanged(item.ptr(), before);
+                    });
                     // tes3mp addition: world items change for the other players too
                     if (mwmp::LuaSync::isEnabled())
                         mwmp::LuaSync::get().onItemDataChanged(

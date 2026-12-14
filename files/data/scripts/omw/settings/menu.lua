@@ -264,6 +264,8 @@ local function generateSearchHints(page)
     local pageGroups = groups[page.key]
     for _, pageGroup in pairs(pageGroups) do
         local group = common.getSection(pageGroup.global, common.groupSectionKey):get(pageGroup.key)
+        -- tes3mp change: a global group can be briefly missing in multiplayer (see renderPage)
+        if not group then goto continue end
         local l10n = core.l10n(group.l10n)
         table.insert(hints, l10n(group.name))
         if group.description then
@@ -275,6 +277,7 @@ local function generateSearchHints(page)
                 table.insert(hints, l10n(setting.description))
             end
         end
+        ::continue::
     end
     return table.concat(hints, ' ')
 end
@@ -289,9 +292,12 @@ local function renderPage(page, options)
     local groupLayouts = {}
     for _, pageGroup in ipairs(sortedGroups) do
         local group = common.getSection(pageGroup.global, common.groupSectionKey):getCopy(pageGroup.key)
-        if not group then
+        -- tes3mp change: in multiplayer, global groups are registered again when the Lua world authority changes, so
+        -- one can be briefly missing; it is shown again once its script registers it
+        if not group and not pageGroup.global then
             error(string.format('%s group "%s" was not found', pageGroup.global and 'Global' or 'Player', pageGroup.key))
         end
+        if group then
         local groupElement = groupElements[page.key][group.key]
         if not groupElement or not groupElement.layout then
             groupElement = ui.create(renderGroup(group, pageGroup.global))
@@ -301,6 +307,7 @@ local function renderPage(page, options)
         end
         groupElements[page.key][group.key] = groupElement
         table.insert(groupLayouts, groupElement)
+        end
     end
     local groupsLayout = {
         name = 'groups',
@@ -375,6 +382,9 @@ local function onSettingChanged(global)
             return
         end
 
+        -- tes3mp change: values a mod keeps in its settings section without registering them have no row to update,
+        -- and the group may not be rendered yet
+        if not group.settings[settingKey] or not groupElement or not groupElement.layout then return end
         local value = common.getSection(global, group.key):getCopy(settingKey)
         local settingsContent = groupElement.layout.content.settings.content
         auxUi.deepDestroy(settingsContent[settingKey]) -- support setting renderers which return UI elements

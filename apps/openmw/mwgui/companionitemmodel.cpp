@@ -2,6 +2,8 @@
 
 #include "../mwworld/class.hpp"
 
+#include "../mwmp/LuaWorldSync.hpp" // tes3mp addition
+
 namespace
 {
 
@@ -30,7 +32,10 @@ namespace MWGui
         if (hasProfit(mActor))
             modifyProfit(mActor, static_cast<int>(item.mBase.getClass().getValue(item.mBase) * count));
 
-        return InventoryItemModel::addItem(item, count, allowAutoEquip);
+        MWWorld::Ptr added = InventoryItemModel::addItem(item, count, allowAutoEquip);
+        // tes3mp addition: the companion's inventory changes for the other players too
+        mwmp::LuaWorldSync::containerChanged(mActor, added, static_cast<int>(count), true);
+        return added;
     }
 
     MWWorld::Ptr CompanionItemModel::copyItem(const ItemStack& item, size_t count, bool allowAutoEquip)
@@ -38,7 +43,9 @@ namespace MWGui
         if (hasProfit(mActor))
             modifyProfit(mActor, static_cast<int>(item.mBase.getClass().getValue(item.mBase) * count));
 
-        return InventoryItemModel::copyItem(item, count, allowAutoEquip);
+        MWWorld::Ptr added = InventoryItemModel::copyItem(item, count, allowAutoEquip);
+        mwmp::LuaWorldSync::containerChanged(mActor, added, static_cast<int>(count), true); // tes3mp addition
+        return added;
     }
 
     void CompanionItemModel::removeItem(const ItemStack& item, size_t count)
@@ -46,6 +53,7 @@ namespace MWGui
         if (hasProfit(mActor))
             modifyProfit(mActor, -static_cast<int>(item.mBase.getClass().getValue(item.mBase) * count));
 
+        mwmp::LuaWorldSync::containerChanged(mActor, item.mBase, static_cast<int>(count), false); // tes3mp addition
         InventoryItemModel::removeItem(item, count);
     }
 

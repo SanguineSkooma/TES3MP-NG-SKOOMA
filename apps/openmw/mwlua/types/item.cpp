@@ -7,6 +7,8 @@
 
 #include "types.hpp"
 
+#include "../../mwmp/LuaWorldSync.hpp" // tes3mp addition
+
 namespace MWLua
 {
     void addItemBindings(sol::table item, const Context& context)
@@ -20,7 +22,11 @@ namespace MWLua
                 return charge;
         };
         item["setEnchantmentCharge"] = [](const GObject& object, sol::optional<float> charge) {
+            // tes3mp addition: shared like itemData(item).enchantmentCharge
+            const mwmp::LuaWorldSync::ItemData before = mwmp::LuaWorldSync::captureItemData(object.ptr());
             object.ptr().getCellRef().setEnchantmentCharge(charge.value_or(-1));
+            mwmp::LuaWorldSync::post(
+                [object, before] { mwmp::LuaWorldSync::itemDataChanged(object.ptr(), before); });
         };
         item["isRestocking"]
             = [](const Object& object) -> bool { return object.ptr().getCellRef().getCount(false) < 0; };

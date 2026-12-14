@@ -57,6 +57,7 @@
 
     Include additional headers for multiplayer purposes
 */
+#include "../mwmp/NpcMemory.hpp"
 #include "../mwmp/Main.hpp"
 #include "../mwmp/LocalPlayer.hpp"
 #include "../mwmp/LocalActor.hpp"
@@ -505,6 +506,7 @@ namespace MWDialogue
             // Clamp new permanent disposition to avoid negative derived disposition (can be caused by intimidate)
             int disposition = std::clamp(mOriginalDisposition + mPermanentDispositionChange, -zero, 100 - zero);
             npcStats.setBaseDisposition(disposition);
+            mwmp::NpcMemory::dispositionChanged(mActor); // tes3mp addition: kept for this player
         }
         mPermanentDispositionChange = 0;
         mOriginalDisposition = 0;

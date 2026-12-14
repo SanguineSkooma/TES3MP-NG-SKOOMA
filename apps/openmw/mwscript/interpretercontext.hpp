@@ -1,7 +1,9 @@
 #ifndef GAME_SCRIPT_INTERPRETERCONTEXT_H
 #define GAME_SCRIPT_INTERPRETERCONTEXT_H
 
+#include <map>
 #include <memory>
+#include <utility>
 #include <stdexcept>
 
 #include <components/esm/refid.hpp>
@@ -64,6 +66,15 @@ namespace MWScript
         void trackContextType(unsigned short contextType) override;
 
         void trackCurrentScriptName(const ESM::RefId& name) override;
+
+        /*
+            Local variables changed during this run of a script, sent together when the run is over: a variable set
+            then reset in the same run is not sent, so other clients can't carry out the same quest step in between
+        */
+        std::map<std::pair<int, int>, std::pair<double, double>> mMpLocalChanges;
+        void mpRecordLocal(int variableType, int index, double oldValue, double newValue);
+        void mpFlushLocals();
+        ~InterpreterContext() override;
         /*
             End of tes3mp addition
         */

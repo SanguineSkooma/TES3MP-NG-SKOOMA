@@ -60,6 +60,18 @@ namespace mwmp
         // Containers and inventories of objects other than players
         void containerChanged(const MWWorld::Ptr& container, const MWWorld::Ptr& item, int count, bool added);
 
+        // An item's condition, enchantment charge or soul, set by a global script. Items in the world are shared by
+        // LuaSync::onItemDataChanged; items in the local player's inventory or in a container are sent as the old
+        // item removed and the new one added, which is how the server keeps inventories and containers.
+        struct ItemData
+        {
+            int mCharge = -1;
+            float mEnchantmentCharge = -1.f;
+            ESM::RefId mSoul;
+        };
+        ItemData captureItemData(const MWWorld::Ptr& item);
+        void itemDataChanged(const MWWorld::Ptr& item, const ItemData& before);
+
         void lockChanged(const MWWorld::Ptr& ptr, int lockLevel);
         void trapDisarmed(const MWWorld::Ptr& ptr);
         void barterGold(const MWWorld::Ptr& ptr, int gold);

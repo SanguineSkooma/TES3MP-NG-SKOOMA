@@ -42,6 +42,8 @@
 #include "../mwmp/ObjectList.hpp"
 #include "../mwmp/PlayerList.hpp"
 #include "../mwmp/ScriptController.hpp"
+#include "../mwmp/NpcMemory.hpp"
+#include "../mwmp/CellController.hpp"
 /*
     End of tes3mp addition
 */
@@ -808,8 +810,11 @@ namespace MWScript
                 runtime.pop();
 
                 if (ptr.getClass().isNpc())
+                {
                     ptr.getClass().getNpcStats(ptr).setBaseDisposition(
                         ptr.getClass().getNpcStats(ptr).getBaseDisposition() + value);
+                    mwmp::NpcMemory::dispositionChanged(ptr); // tes3mp addition
+                }
 
                 // else: must not throw exception (used by an Almalexia dialogue script)
             }
@@ -827,7 +832,10 @@ namespace MWScript
                 runtime.pop();
 
                 if (ptr.getClass().isNpc())
+                {
                     ptr.getClass().getNpcStats(ptr).setBaseDisposition(value);
+                    mwmp::NpcMemory::dispositionChanged(ptr); // tes3mp addition
+                }
             }
         };
 
@@ -1186,6 +1194,14 @@ namespace MWScript
 
                     if (value)
                         stats.clearHasDied();
+
+                    /*
+                        tes3mp addition: a death script runs only on the client that ran the actor, which reports the
+                        death; on copies it would add items, spawn creatures and advance quests once per player
+                    */
+                    if (value && mwmp::Main::isInitialized()
+                        && mwmp::Main::get().getCellController()->isDedicatedActor(ptr))
+                        value = 0;
                 }
 
                 runtime.push(value);

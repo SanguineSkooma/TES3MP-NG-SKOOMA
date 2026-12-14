@@ -1,5 +1,6 @@
 #include "aiextensions.hpp"
 
+#include <algorithm>
 #include <stdexcept>
 
 #include <components/debug/debuglog.hpp>
@@ -43,6 +44,7 @@
 #include "../mwmp/PlayerList.hpp"
 #include "../mwmp/ScriptController.hpp"
 #include "../mwmp/ActorList.hpp"
+#include "../mwmp/MechanicsHelper.hpp"
 /*
     End of tes3mp addition
 */
@@ -51,6 +53,40 @@ namespace MWScript
 {
     namespace Ai
     {
+        /*
+            tes3mp addition: ActorAI packets about AI started by scripts (dialogue results, quest and object
+            scripts). The client that simulates the actor applies them (see Cell::readAi), so a follower, escort
+            or dismissal works whichever player's script started it.
+        */
+        void sendAiPacket(const MWWorld::Ptr& actor, const MWWorld::Ptr& target, unsigned int aiAction,
+            unsigned int distance = 0, unsigned int duration = 0, bool repeat = false, float x = 0.f, float y = 0.f,
+            float z = 0.f)
+        {
+            if (!mwmp::Main::isInitialized() || !actor.isInCell() || actor.getCell()->getCell()->isEsm4()
+                || mwmp::PlayerList::isDedicatedPlayer(actor))
+                return;
+            mwmp::BaseActor baseActor;
+            baseActor.refNum = actor.getCellRef().getMpRefNumIndex();
+            baseActor.mpNum = actor.getCellRef().getMpNum();
+            baseActor.refId = actor.getCellRef().getRefId().serializeText();
+            baseActor.aiAction = aiAction;
+            baseActor.aiDistance = distance;
+            baseActor.aiDuration = duration;
+            baseActor.aiShouldRepeat = repeat;
+            baseActor.aiCoordinates = {};
+            baseActor.aiCoordinates.pos[0] = x;
+            baseActor.aiCoordinates.pos[1] = y;
+            baseActor.aiCoordinates.pos[2] = z;
+            baseActor.hasAiTarget = !target.isEmpty();
+            if (baseActor.hasAiTarget)
+                baseActor.aiTarget = MechanicsHelper::getTarget(target);
+            mwmp::ActorList* actorList = mwmp::Main::get().getNetworking()->getActorList();
+            actorList->reset();
+            actorList->cell = actor.getCell()->getCell()->getEsm3();
+            actorList->addAiActor(baseActor);
+            actorList->sendAiActors();
+        }
+
         template <class R>
         class OpAiActivate : public Interpreter::Opcode1
         {
@@ -72,6 +108,12 @@ namespace MWScript
 
                 MWMechanics::AiActivate activatePackage(objectID, repeat);
                 ptr.getClass().getCreatureStats(ptr).getAiSequence().stack(activatePackage, ptr);
+                if (ScriptController::isSending()) // tes3mp addition
+                {
+                    const MWWorld::Ptr target = MWBase::Environment::get().getWorld()->searchPtr(objectID, false);
+                    if (!target.isEmpty())
+                        sendAiPacket(ptr, target, mwmp::BaseActorList::ACTIVATE);
+                }
                 Log(Debug::Info) << "AiActivate";
             }
         };
@@ -103,6 +145,8 @@ namespace MWScript
 
                 MWMechanics::AiTravel travelPackage(x, y, z, repeat);
                 ptr.getClass().getCreatureStats(ptr).getAiSequence().stack(travelPackage, ptr);
+                if (ScriptController::isSending()) // tes3mp addition
+                    sendAiPacket(ptr, {}, mwmp::BaseActorList::TRAVEL, 0, 0, repeat, x, y, z);
 
                 Log(Debug::Info) << "AiTravel: " << x << ", " << y << ", " << z;
             }
@@ -141,6 +185,13 @@ namespace MWScript
 
                 MWMechanics::AiEscort escortPackage(actorID, {}, static_cast<int>(duration), x, y, z, repeat);
                 ptr.getClass().getCreatureStats(ptr).getAiSequence().stack(escortPackage, ptr);
+                if (ScriptController::isSending()) // tes3mp addition
+                {
+                    const MWWorld::Ptr target = MWBase::Environment::get().getWorld()->searchPtr(actorID, true);
+                    if (!target.isEmpty())
+                        sendAiPacket(ptr, target, mwmp::BaseActorList::ESCORT, 0,
+                            static_cast<unsigned int>(std::max(0.f, duration)), repeat, x, y, z);
+                }
 
                 Log(Debug::Info) << "AiEscort: " << x << ", " << y << ", " << z << ", " << duration;
             }
@@ -188,6 +239,14 @@ namespace MWScript
 
                 MWMechanics::AiEscort escortPackage(actorID, cellID, static_cast<int>(duration), x, y, z, repeat);
                 ptr.getClass().getCreatureStats(ptr).getAiSequence().stack(escortPackage, ptr);
+                // tes3mp addition: the packet has no cell, so the escort ends at the coordinates
+                if (ScriptController::isSending())
+                {
+                    const MWWorld::Ptr target = MWBase::Environment::get().getWorld()->searchPtr(actorID, true);
+                    if (!target.isEmpty())
+                        sendAiPacket(ptr, target, mwmp::BaseActorList::ESCORT, 0,
+                            static_cast<unsigned int>(std::max(0.f, duration)), repeat, x, y, z);
+                }
 
                 Log(Debug::Info) << "AiEscort: " << x << ", " << y << ", " << z << ", " << duration;
             }
@@ -263,6 +322,10 @@ namespace MWScript
 
                 MWMechanics::AiWander wanderPackage(range, duration, time, idleList, repeat);
                 ptr.getClass().getCreatureStats(ptr).getAiSequence().stack(wanderPackage, ptr);
+                // tes3mp addition: also how scripts dismiss followers
+                if (ScriptController::isSending())
+                    sendAiPacket(ptr, {}, mwmp::BaseActorList::WANDER, static_cast<unsigned int>(std::max(0, range)),
+                        static_cast<unsigned int>(std::max(0, duration)), repeat);
             }
         };
 
@@ -311,19 +374,13 @@ namespace MWScript
 
                 ptr.getClass().getCreatureStats(ptr).setAiSetting(mIndex, modified);
                 ptr.getClass().setBaseAISetting(ptr.getCellRef().getRefId(), mIndex, modified);
+
+                // tes3mp addition: the client that runs this actor and the other players get the new value
+                if (ScriptController::isSending() && value != 0)
+                    sendAiPacket(ptr, MWWorld::Ptr(), mwmp::BaseActorList::SET_AI_SETTING,
+                        static_cast<unsigned int>(mIndex), static_cast<unsigned int>(std::max(0, modified)));
             }
         };
-        // tes3mp addition: ActorAI packets about AI started by scripts
-        void sendAiPacket(const MWWorld::Ptr& actor, const MWWorld::Ptr& target, unsigned int aiAction)
-        {
-            if (!actor.isInCell() || actor.getCell()->getCell()->isEsm4())
-                return;
-            mwmp::ActorList* actorList = mwmp::Main::get().getNetworking()->getActorList();
-            actorList->reset();
-            actorList->cell = actor.getCell()->getCell()->getEsm3();
-            actorList->addAiActor(actor, target, aiAction);
-            actorList->sendAiActors();
-        }
 
         template <class R>
         class OpSetAiSetting : public Interpreter::Opcode0
@@ -348,6 +405,11 @@ namespace MWScript
 
                     ptr.getClass().getCreatureStats(ptr).setAiSetting(mIndex, value);
                     ptr.getClass().setBaseAISetting(ptr.getCellRef().getRefId(), mIndex, value);
+
+                    // tes3mp addition: the client that runs this actor and the other players get the new value
+                    if (ScriptController::isSending() && initialValue != value)
+                        sendAiPacket(ptr, MWWorld::Ptr(), mwmp::BaseActorList::SET_AI_SETTING,
+                            static_cast<unsigned int>(mIndex), static_cast<unsigned int>(std::max(0, value)));
 
                     /*
                         Start of tes3mp addition
@@ -599,6 +661,10 @@ namespace MWScript
                 if (!actor.getClass().isActor())
                     return;
                 MWBase::Environment::get().getMechanicsManager()->stopCombat(actor);
+
+                // tes3mp addition: the fight also ends on the client that runs this actor
+                if (ScriptController::isSending())
+                    sendAiPacket(actor, MWWorld::Ptr(), mwmp::BaseActorList::STOP_COMBAT);
             }
         };
 

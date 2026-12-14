@@ -74,6 +74,7 @@
 #include "../mwmp/PlayerList.hpp"
 #include "../mwmp/Main.hpp"
 #include "../mwmp/MechanicsHelper.hpp"
+#include "../mwmp/NpcMemory.hpp"
 /*
     End of tes3mp addition
 */
@@ -418,6 +419,9 @@ namespace MWClass
                 data->mNpcStats.getSpells().addAllToInstance(ref->mBase->mSpells.mList);
 
             data->mNpcStats.setGoldPool(gold);
+
+            // tes3mp addition: what this NPC thinks of this client's player, kept by the server
+            mwmp::NpcMemory::apply(ptr, data->mNpcStats);
 
             // store
             resetter.mPtr = {};

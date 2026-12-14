@@ -50,6 +50,7 @@
 #include "../mwmp/LocalPlayer.hpp"
 #include "../mwmp/PlayerList.hpp"
 #include "../mwmp/MechanicsHelper.hpp"
+#include "../mwmp/NpcMemory.hpp"
 /*
     End of tes3mp addition
 */
@@ -1458,6 +1459,7 @@ namespace MWMechanics
                 dispositionModifier = std::clamp(dispositionModifier, -currentDisposition, 100 - currentDisposition);
                 int baseDisposition = observerStats.getBaseDisposition();
                 observerStats.setBaseDisposition(baseDisposition + dispositionModifier);
+                mwmp::NpcMemory::dispositionChanged(actor); // tes3mp addition
             }
             else if (dispositionModifier != 0 && !applyOnlyIfHostile)
             {

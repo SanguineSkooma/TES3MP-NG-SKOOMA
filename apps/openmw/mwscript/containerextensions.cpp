@@ -96,6 +96,31 @@ namespace MWScript
 {
     namespace Container
     {
+        /*
+            tes3mp addition: an item a dialogue result added to or took from an NPC or a container in the world. It is
+            applied on this client, the only one that runs the dialogue, and sent so the server and the other players
+            have it too (CoreScripts relays dialogue container changes without sending them back here).
+        */
+        void sendDialogueContainerChange(
+            Interpreter::Runtime& runtime, const MWWorld::Ptr& ptr, const ESM::RefId& item, int count, bool added)
+        {
+            if (count <= 0 || !ScriptController::isSending()
+                || ScriptController::getPacketOrigin(runtime) != mwmp::CLIENT_DIALOGUE
+                || ptr == MWMechanics::getPlayer() || !ptr.isInCell() || ptr.getCell()->getCell()->isEsm4()
+                || mwmp::PlayerList::isDedicatedPlayer(ptr))
+                return;
+            mwmp::ObjectList* objectList = ScriptController::prepareObjectList(runtime);
+            if (objectList == nullptr)
+                return;
+            objectList->cell = ptr.getCell()->getCell()->getEsm3();
+            objectList->action = added ? mwmp::BaseObjectList::ADD : mwmp::BaseObjectList::REMOVE;
+            objectList->containerSubAction = mwmp::BaseObjectList::NONE;
+            mwmp::BaseObject baseObject = objectList->getBaseObjectFromPtr(ptr);
+            objectList->addContainerItem(baseObject, item.serializeText(), added ? count : 0, added ? 0 : count);
+            objectList->addBaseObject(baseObject);
+            objectList->sendContainer();
+        }
+
         template <class R>
         class OpAddItem : public Interpreter::Opcode0
         {
@@ -199,7 +224,10 @@ namespace MWScript
                 if (isLevelledList)
                     addRandomToStore(itemPtr, count, store);
                 else
+                {
                     addToStore(itemPtr, count, store);
+                    sendDialogueContainerChange(runtime, ptr, item, count, true); // tes3mp addition
+                }
 
                 // Spawn a messagebox (only for items added to player's inventory and if player is talking to someone)
                 if (ptr == MWBase::Environment::get().getWorld()->getPlayerPtr())
@@ -346,6 +374,7 @@ namespace MWScript
                 }
 
                 int numRemoved = store.remove(item, count);
+                sendDialogueContainerChange(runtime, ptr, item, numRemoved, false); // tes3mp addition
 
                 // Spawn a messagebox (only for items removed from player's inventory)
                 if ((numRemoved > 0) && (ptr == MWMechanics::getPlayer()))

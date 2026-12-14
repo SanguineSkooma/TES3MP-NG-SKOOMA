@@ -30,6 +30,12 @@ namespace MWLua
         }
 
         void newGameStarted() { callEngineHandlers(mNewGameHandlers); }
+        // tes3mp addition: onNewGame for the scripts `deliver` accepts (by script id)
+        template <typename Pred>
+        void mpNewGameStarted(const Pred& deliver)
+        {
+            callEngineHandlersIf(mNewGameHandlers, deliver);
+        }
         void objectActive(const GObject& obj) { callEngineHandlers(mObjectActiveHandlers, obj); }
         // tes3mp addition: the same events for the scripts `deliver` accepts (by script id)
         template <typename Pred>
