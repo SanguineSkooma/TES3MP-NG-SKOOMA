@@ -41,6 +41,7 @@
 #include "../mwmp/ObjectList.hpp"
 #include "../mwmp/PlayerList.hpp"
 #include "../mwmp/ScriptController.hpp"
+#include "../mwmp/ScriptSync.hpp"
 #include "../mwmp/ActorList.hpp"
 #include <components/openmw-mp/Base/BaseActor.hpp>
 /*
@@ -57,6 +58,16 @@ namespace MWScript
             MWBase::Environment::get().getWorld()->getActorsStandingOn(ptr, actors);
             for (auto& actor : actors)
                 MWBase::Environment::get().getWorld()->moveObjectBy(actor, diff, false);
+        }
+
+        /*
+            tes3mp addition: an object a script is about to move or rotate. Every client runs the script, at its own
+            pace, so one of them tells the others where the object comes to rest
+        */
+        void mpMoving(Interpreter::Runtime& runtime, const MWWorld::Ptr& ptr)
+        {
+            mwmp::ScriptSync::get().objectMoved(
+                ptr, ScriptController::getPacketOrigin(runtime), runtime.getContext().getCurrentScriptName());
         }
 
         template <class R>
@@ -121,6 +132,20 @@ namespace MWScript
 
                     distance = static_cast<float>(std::sqrt(diff[0] * diff[0] + diff[1] * diff[1] + diff[2] * diff[2]));
                 }
+
+                /*
+                    Start of tes3mp addition
+
+                    A script that runs on one client for everyone asks about the nearest player
+                */
+                const MWWorld::Ptr player = MWMechanics::getPlayer();
+                if ((to == player || from == player)
+                    && mwmp::ScriptSync::get().asksAboutEveryPlayer(
+                        ScriptController::getPacketOrigin(runtime), runtime.getContext().getCurrentScriptName()))
+                    distance = mwmp::ScriptSync::getNearestPlayerDistance(to == player ? from : to, distance);
+                /*
+                    End of tes3mp addition
+                */
 
                 runtime.push(distance);
             }
@@ -198,6 +223,7 @@ namespace MWScript
             void execute(Interpreter::Runtime& runtime) override
             {
                 MWWorld::Ptr ptr = R()(runtime);
+                mpMoving(runtime, ptr); // tes3mp addition
 
                 std::string_view axis = runtime.getStringLiteral(runtime[0].mInteger);
                 runtime.pop();
@@ -331,6 +357,7 @@ namespace MWScript
             void execute(Interpreter::Runtime& runtime) override
             {
                 MWWorld::Ptr ptr = R()(runtime);
+                mpMoving(runtime, ptr); // tes3mp addition
 
                 std::string_view axis = runtime.getStringLiteral(runtime[0].mInteger);
                 runtime.pop();
@@ -718,6 +745,7 @@ namespace MWScript
             void execute(Interpreter::Runtime& runtime) override
             {
                 const MWWorld::Ptr& ptr = R()(runtime);
+                mpMoving(runtime, ptr); // tes3mp addition
 
                 std::string_view axis = runtime.getStringLiteral(runtime[0].mInteger);
                 runtime.pop();
@@ -744,6 +772,7 @@ namespace MWScript
             void execute(Interpreter::Runtime& runtime) override
             {
                 MWWorld::Ptr ptr = R()(runtime);
+                mpMoving(runtime, ptr); // tes3mp addition
 
                 std::string_view axis = runtime.getStringLiteral(runtime[0].mInteger);
                 runtime.pop();
@@ -780,6 +809,7 @@ namespace MWScript
             void execute(Interpreter::Runtime& runtime) override
             {
                 MWWorld::Ptr ptr = R()(runtime);
+                mpMoving(runtime, ptr); // tes3mp addition
 
                 if (!ptr.isInCell())
                     return;
@@ -801,6 +831,7 @@ namespace MWScript
             void execute(Interpreter::Runtime& runtime) override
             {
                 const MWWorld::Ptr& ptr = R()(runtime);
+                mpMoving(runtime, ptr); // tes3mp addition
 
                 if (!ptr.isInCell())
                     return;
@@ -847,6 +878,7 @@ namespace MWScript
             void execute(Interpreter::Runtime& runtime) override
             {
                 MWWorld::Ptr ptr = R()(runtime);
+                mpMoving(runtime, ptr); // tes3mp addition
 
                 if (!ptr.isInCell())
                     return;

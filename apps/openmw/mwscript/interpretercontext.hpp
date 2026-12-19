@@ -12,6 +12,7 @@
 #include "globalscripts.hpp"
 
 #include "../mwworld/ptr.hpp"
+#include "../mwmp/ScriptSync.hpp" // tes3mp addition
 
 namespace MWScript
 {
@@ -72,6 +73,14 @@ namespace MWScript
             then reset in the same run is not sent, so other clients can't carry out the same quest step in between
         */
         std::map<std::pair<int, int>, std::pair<double, double>> mMpLocalChanges;
+        ESM::RefId mMpLocalScript; // the script mLocals belongs to, if its changes may have to be sent
+        const mwmp::ScriptSync::ScriptRules* mMpRules = nullptr;
+        bool mMpSendsAllLocals = false;
+        // Send changes to the local variables of mReference, which has this script
+        void mpTrackLocals(const ESM::RefId& script);
+        bool mpGlobalChanging(std::string_view name, int variableType, double oldValue, double newValue);
+        void mpMemberChanged(const ESM::RefId& objectId, const ESM::RefId& script, std::string_view name,
+            int variableType, int index, double oldValue, double newValue, bool global);
         void mpRecordLocal(int variableType, int index, double oldValue, double newValue);
         void mpFlushLocals();
         ~InterpreterContext() override;

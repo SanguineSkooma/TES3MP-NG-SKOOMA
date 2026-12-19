@@ -120,6 +120,11 @@ double WorldstateFunctions::GetClientGlobalFloatValue(unsigned int index) noexce
     return readWorldstate->clientGlobals.at(index).floatValue;
 }
 
+bool WorldstateFunctions::IsClientGlobalShared(unsigned int index) noexcept
+{
+    return readWorldstate->clientGlobals.at(index).isShared;
+}
+
 void WorldstateFunctions::SetAuthorityRegion(const char* authorityRegion) noexcept
 {
     writeWorldstate.authorityRegion = authorityRegion;
@@ -244,6 +249,16 @@ void WorldstateFunctions::AddSynchronizedClientGlobalId(const char *globalId) no
     writeWorldstate.synchronizedClientGlobalIds.push_back(globalId);
 }
 
+void WorldstateFunctions::AddIgnoredClientGlobalId(const char *globalId) noexcept
+{
+    writeWorldstate.ignoredClientGlobalIds.push_back(globalId);
+}
+
+void WorldstateFunctions::SetClientScriptDetection(bool enabled) noexcept
+{
+    writeWorldstate.detectClientScripts = enabled;
+}
+
 void WorldstateFunctions::AddEnforcedCollisionRefId(const char *refId) noexcept
 {
     writeWorldstate.enforcedCollisionRefIds.push_back(refId);
@@ -268,6 +283,11 @@ void WorldstateFunctions::ClearSynchronizedClientScriptIds() noexcept
 void WorldstateFunctions::ClearSynchronizedClientGlobalIds() noexcept
 {
     writeWorldstate.synchronizedClientGlobalIds.clear();
+}
+
+void WorldstateFunctions::ClearIgnoredClientGlobalIds() noexcept
+{
+    writeWorldstate.ignoredClientGlobalIds.clear();
 }
 
 void WorldstateFunctions::ClearEnforcedCollisionRefIds() noexcept

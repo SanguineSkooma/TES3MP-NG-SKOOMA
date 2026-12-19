@@ -466,6 +466,10 @@ namespace MWLua
                     // tes3mp addition: another player's own client runs the scripts of their character
                     if (isOtherPlayer(object.ptr()))
                         return;
+                    // tes3mp addition: so does the client that simulates the object. Here the script waits, in case
+                    // this client takes over
+                    mwmp::forwardLuaCall(
+                        context, object.ptr(), "MP.addScript", cfg[*scriptId].mScriptPath.value(), initData);
                     if (initData != sol::nil)
                         context.mLuaManager->addCustomLocalScript(object.ptr(), *scriptId,
                             LuaUtil::serialize(LuaUtil::cast<sol::table>(initData), context.mSerializer));
@@ -485,8 +489,8 @@ namespace MWLua
                     else
                         return false;
                 };
-                objectT["removeScript"] = [lua = context.mLua](const GObject& object, std::string_view path) {
-                    const LuaUtil::ScriptsConfiguration& cfg = lua->getConfiguration();
+                objectT["removeScript"] = [context](const GObject& object, std::string_view path) {
+                    const LuaUtil::ScriptsConfiguration& cfg = context.mLua->getConfiguration();
                     std::optional<int> scriptId = cfg.findId(VFS::Path::Normalized(path));
                     if (!scriptId)
                         throw std::runtime_error("Unknown script: " + std::string(path));
@@ -497,6 +501,9 @@ namespace MWLua
                     if (localScripts->getAutoStartConf().count(*scriptId) > 0)
                         throw std::runtime_error("Autostarted script can not be removed: " + std::string(path));
                     localScripts->removeScript(*scriptId);
+                    // tes3mp addition: the client that simulates the object runs the script
+                    mwmp::forwardLuaCall(
+                        context, object.ptr(), "MP.removeScript", cfg[*scriptId].mScriptPath.value());
                 };
 
                 using DelayedRemovalFn = std::function<void(MWWorld::Ptr)>;

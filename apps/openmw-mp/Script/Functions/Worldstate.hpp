@@ -33,6 +33,7 @@
     {"GetClientGlobalVariableType",       WorldstateFunctions::GetClientGlobalVariableType},\
     {"GetClientGlobalIntValue",           WorldstateFunctions::GetClientGlobalIntValue},\
     {"GetClientGlobalFloatValue",         WorldstateFunctions::GetClientGlobalFloatValue},\
+    {"IsClientGlobalShared",              WorldstateFunctions::IsClientGlobalShared},\
     \
     {"SetAuthorityRegion",                WorldstateFunctions::SetAuthorityRegion},\
     \
@@ -60,12 +61,15 @@
     {"AddClientGlobalFloat",              WorldstateFunctions::AddClientGlobalFloat},\
     {"AddSynchronizedClientScriptId",     WorldstateFunctions::AddSynchronizedClientScriptId},\
     {"AddSynchronizedClientGlobalId",     WorldstateFunctions::AddSynchronizedClientGlobalId},\
+    {"AddIgnoredClientGlobalId",          WorldstateFunctions::AddIgnoredClientGlobalId},\
+    {"SetClientScriptDetection",          WorldstateFunctions::SetClientScriptDetection},\
     {"AddEnforcedCollisionRefId",         WorldstateFunctions::AddEnforcedCollisionRefId},\
     {"AddCellToReset",                    WorldstateFunctions::AddCellToReset},\
     {"AddDestinationOverride",            WorldstateFunctions::AddDestinationOverride},\
     \
     {"ClearSynchronizedClientScriptIds",  WorldstateFunctions::ClearSynchronizedClientScriptIds},\
     {"ClearSynchronizedClientGlobalIds",  WorldstateFunctions::ClearSynchronizedClientGlobalIds},\
+    {"ClearIgnoredClientGlobalIds",       WorldstateFunctions::ClearIgnoredClientGlobalIds},\
     {"ClearEnforcedCollisionRefIds",      WorldstateFunctions::ClearEnforcedCollisionRefIds},\
     {"ClearCellsToReset",                 WorldstateFunctions::ClearCellsToReset},\
     {"ClearDestinationOverrides",         WorldstateFunctions::ClearDestinationOverrides},\
@@ -264,6 +268,15 @@ public:
     static double GetClientGlobalFloatValue(unsigned int index) noexcept;
 
     /**
+    * \brief Check whether the client found that the global variable at a certain index in the read
+    *        worldstate's client globals is about the world, and not about one player.
+    *
+    * \param index The index of the client global.
+    * \return Whether the variable should be the same for everyone.
+    */
+    static bool IsClientGlobalShared(unsigned int index) noexcept;
+
+    /**
     * \brief Set the region affected by the next WorldRegionAuthority packet sent.
     *
     * \param authorityRegion The region.
@@ -452,6 +465,24 @@ public:
     static void AddSynchronizedClientGlobalId(const char* globalId) noexcept;
 
     /**
+    * \brief Add an ID to the list of global IDs whose value changes should never be sent to the
+    *        server by players.
+    *
+    * \param globalId The ID.
+    * \return void
+    */
+    static void AddIgnoredClientGlobalId(const char* globalId) noexcept;
+
+    /**
+    * \brief Set whether players' clients look at the scripts in their data files to find out which
+    *        other global variables, script variables and scripts have to be synchronized.
+    *
+    * \param enabled Whether they do.
+    * \return void
+    */
+    static void SetClientScriptDetection(bool enabled) noexcept;
+
+    /**
     * \brief Add a refId to the list of refIds for which collision should be enforced
     *        irrespective of other settings.
     *
@@ -492,6 +523,14 @@ public:
     * \return void
     */
     static void ClearSynchronizedClientGlobalIds() noexcept;
+
+    /**
+    * \brief Clear the list of global IDs whose value changes should never be sent to the server by
+    *        players.
+    *
+    * \return void
+    */
+    static void ClearIgnoredClientGlobalIds() noexcept;
 
     /**
     * \brief Clear the list of refIds for which collision should be enforced irrespective

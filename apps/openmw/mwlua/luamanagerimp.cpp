@@ -473,8 +473,13 @@ namespace MWLua
             // For player run the onTeleported handler immediately,
             // so it can adjust camera position after teleporting.
             PlayerScripts* playerScripts = dynamic_cast<PlayerScripts*>(mPlayer.getRefData().getLuaScripts());
+            // tes3mp change: what the handlers do is applied with the next batch, instead of failing when a script
+            // caused the teleport
             if (playerScripts)
+            {
+                BoolScopeGuard teleportGuard(mRunningTeleportHandlers);
                 playerScripts->onTeleported();
+            }
         }
         else
             mEngineEvents.addToQueue(EngineEvents::OnTeleported{ getId(ptr) });
@@ -572,9 +577,11 @@ namespace MWLua
     void LuaManager::applyDelayedActions()
     {
         BoolScopeGuard applyingGuard(mApplyingDelayedActions);
-        for (DelayedAction& action : mActionQueue)
+        // tes3mp change: the player's onTeleported handlers run in here and may queue new actions
+        std::vector<DelayedAction> actions;
+        actions.swap(mActionQueue);
+        for (DelayedAction& action : actions)
             action.apply();
-        mActionQueue.clear();
 
         if (mTeleportPlayerAction)
             mTeleportPlayerAction->apply();
@@ -1184,7 +1191,7 @@ namespace MWLua
 
     void LuaManager::addAction(std::function<void()> action, std::string_view name)
     {
-        if (mApplyingDelayedActions)
+        if (mApplyingDelayedActions && !mRunningTeleportHandlers)
             throw std::runtime_error("DelayedAction is not allowed to create another DelayedAction");
         mActionQueue.emplace_back(&mLua, std::move(action), name);
     }
@@ -1639,7 +1646,8 @@ namespace MWLua
             {
                 loadLocalScripts(ptr, saved);
                 LocalScripts* created = ptr.getRefData().getLuaScripts();
-                if (created != nullptr && ptr.isInCell()
+                // A disabled object isn't in the scene: its scripts become active when it's enabled
+                if (created != nullptr && ptr.isInCell() && ptr.getRefData().isEnabled()
                     && MWBase::Environment::get().getWorldScene()->isCellActive(*ptr.getCell()))
                 {
                     created->setActive(true, false);
@@ -1693,7 +1701,9 @@ namespace MWLua
         // Scripts that were added to this object at runtime: create its container like a saved game would
         loadLocalScripts(ptr, saved);
         LocalScripts* scripts = ptr.getRefData().getLuaScripts();
-        if (scripts != nullptr && ptr.isInCell() && MWBase::Environment::get().getWorldScene()->isCellActive(*ptr.getCell()))
+        // A disabled object isn't in the scene: its scripts become active when it's enabled
+        if (scripts != nullptr && ptr.isInCell() && ptr.getRefData().isEnabled()
+            && MWBase::Environment::get().getWorldScene()->isCellActive(*ptr.getCell()))
         {
             scripts->setActive(true, false);
             mActiveLocalScripts.insert(scripts->getWeakPointer());
@@ -1728,6 +1738,29 @@ namespace MWLua
         mLuaEvents.addLocalEvent(std::move(event));
     }
 
+    void LuaManager::mpChangeLocalScript(const MWWorld::Ptr& ptr, bool add, const sol::table& args)
+    {
+        const std::optional<int> scriptId
+            = mConfiguration.findId(VFS::Path::Normalized(args.get<std::string_view>(1)));
+        if (!scriptId || !(mConfiguration[*scriptId].mFlags & ESM::LuaScriptCfg::sCustom) || ptr == mPlayer)
+            return;
+        LocalScripts* scripts = ptr.getRefData().getLuaScripts();
+        // A global script that runs on every client has added or removed it here too
+        if ((scripts != nullptr && scripts->hasScript(*scriptId)) == add)
+            return;
+        if (!add)
+        {
+            if (scripts->getAutoStartConf().count(*scriptId) == 0)
+                scripts->removeScript(*scriptId);
+            return;
+        }
+        const sol::object initData = args.get<sol::object>(2);
+        if (initData.is<sol::table>())
+            addCustomLocalScript(ptr, *scriptId, LuaUtil::serialize(initData, mGlobalSerializer.get()));
+        else
+            addCustomLocalScript(ptr, *scriptId, mConfiguration[*scriptId].mInitializationData);
+    }
+
     void LuaManager::mpRemoteCall(ESM::RefNum target, const std::string& op, std::string_view data)
     {
         // "Actor.spells:add" -> types.Actor.spells(object):add(...), "NPC.joinFaction" -> types.NPC.joinFaction(object, ...)
@@ -1750,7 +1783,12 @@ namespace MWLua
                 try
                 {
                     sol::object args = LuaUtil::deserialize(view.sol(), data, mGlobalSerializer.get());
-                    if (args.is<sol::table>())
+                    if (!args.is<sol::table>())
+                        return;
+                    // A script that a global script on another client added to or removed from an object
+                    if (function == "addScript" || function == "removeScript")
+                        mpChangeLocalScript(ptr, function == "addScript", args.as<sol::table>());
+                    else
                         mpApplyPlayerCall(*this, ptr, function, args.as<sol::table>());
                 }
                 catch (const std::exception& e)

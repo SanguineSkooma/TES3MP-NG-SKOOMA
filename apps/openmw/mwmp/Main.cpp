@@ -56,6 +56,7 @@
     Include additional headers for multiplayer purposes
 */
 #include "LuaWorldSync.hpp"
+#include "ScriptSync.hpp"
 /*
     End of tes3mp addition
 */
@@ -202,6 +203,7 @@ void Main::frame(float dt)
     get().getGUIController()->update(dt);
 
     LuaWorldSync::flush();
+    ScriptSync::get().update(dt);
     LuaSync::get().update(dt);
 }
 
@@ -267,41 +269,12 @@ CellController *Main::getCellController() const
     return mCellController;
 }
 
-bool Main::isValidPacketScript(std::string_view scriptId)
-{
-    mwmp::BaseWorldstate *worldstate = get().getNetworking()->getWorldstate();
-
-    for (const std::string& id : worldstate->synchronizedClientScriptIds)
-    {
-        if (Misc::StringUtils::ciEqual(id, scriptId))
-            return true;
-    }
-
-    return false;
-}
-
 bool Main::isValidPacketScript(const ESM::RefId& scriptId)
 {
-    mwmp::BaseWorldstate *worldstate = get().getNetworking()->getWorldstate();
-
-    for (const std::string& id : worldstate->synchronizedClientScriptIds)
-    {
-        if (scriptId == id)
-            return true;
-    }
-
-    return false;
+    return ScriptSync::get().isListedScript(scriptId);
 }
 
 bool Main::isValidPacketGlobal(std::string_view globalId)
 {
-    mwmp::BaseWorldstate *worldstate = get().getNetworking()->getWorldstate();
-
-    for (const std::string& id : worldstate->synchronizedClientGlobalIds)
-    {
-        if (Misc::StringUtils::ciEqual(id, globalId))
-            return true;
-    }
-
-    return false;
+    return ScriptSync::get().isListedGlobal(globalId);
 }

@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <cmath>
+#include <limits>
 #include <mutex>
 #include <vector>
 
@@ -28,6 +29,7 @@
 #include "Networking.hpp"
 #include "ObjectList.hpp"
 #include "PlayerList.hpp"
+#include "ScriptSync.hpp"
 #include "Worldstate.hpp"
 #include "LuaSync.hpp" // tes3mp addition: records created by Lua
 
@@ -432,30 +434,24 @@ void LuaWorldSync::playerTopic(const ESM::RefId& topicId)
 
 void LuaWorldSync::globalVariable(std::string_view globalId)
 {
-    if (!isActive() || !Main::isValidPacketGlobal(globalId))
+    if (!isActive())
         return;
 
-    MWBase::World* world = MWBase::Environment::get().getWorld();
-    Worldstate* worldstate = Main::get().getNetworking()->getWorldstate();
-    switch (world->getGlobalVariableType(globalId))
-    {
-        case 'f':
-            worldstate->sendClientGlobal(std::string(globalId), world->getGlobalFloat(globalId));
-            break;
-        case 's':
-            worldstate->sendClientGlobal(std::string(globalId), world->getGlobalInt(globalId), VARIABLE_TYPE::SHORT);
-            break;
-        case 'l':
-            worldstate->sendClientGlobal(std::string(globalId), world->getGlobalInt(globalId), VARIABLE_TYPE::LONG);
-            break;
-        default:
-            break;
-    }
+    const MWBase::World* world = MWBase::Environment::get().getWorld();
+    const char type = world->getGlobalVariableType(globalId);
+    const VARIABLE_TYPE variableType = type == 'f' ? FLOAT : type == 'l' ? LONG : SHORT;
+    if (type != 'f' && type != 'l' && type != 's')
+        return;
+    const double value = type == 'f' ? world->getGlobalFloat(globalId) : world->getGlobalInt(globalId);
+    ScriptSync::get().globalChanging(globalId, variableType, std::numeric_limits<double>::quiet_NaN(), value,
+        CLIENT_GAMEPLAY, ESM::RefId(), false);
 }
 
 MWWorld::Ptr LuaWorldSync::claimPlacement(
-    const std::string& refId, const MWWorld::CellStore* cellStore, const ESM::Position& position)
+    const std::string& refId, const MWWorld::CellStore* cellStore, const ESM::Position& position, bool* gone)
 {
+    if (gone)
+        *gone = false;
     if (cellStore == nullptr || cellStore->getCell()->isEsm4())
         return {};
     const std::string cell = cellStore->getCell()->getEsm3().getShortDescription();
@@ -470,7 +466,15 @@ MWWorld::Ptr LuaWorldSync::claimPlacement(
         const PendingPlacement pending = *it;
         const MWWorld::Ptr ptr = MWBase::Environment::get().getWorldModel()->getPtr(pending.mRefNum);
         sPending.erase(it);
-        if (ptr.isEmpty() || ptr.getCellRef().getMpNum() != 0)
+        if (ptr.isEmpty() || ptr.mRef->isDeleted() || !ptr.isInCell())
+        {
+            // Picked up (QuickLoot's theft path takes an item the frame after placing it) or removed before the
+            // server answered: the server and the other players have it, this client doesn't
+            if (gone)
+                *gone = true;
+            return {};
+        }
+        if (ptr.getCellRef().getMpNum() != 0)
             return {};
 
         // Changes that scripts made before the object had its mpNum are sent once it has one

@@ -275,6 +275,10 @@ namespace MWDialogue
             try
             {
                 MWScript::InterpreterContext interpreterContext(&actor.getRefData().getLocals(), actor);
+                // tes3mp addition: what the dialogue changes isn't the work of the console, which the server may
+                // not allow, and other players need the variables of the actor's script
+                interpreterContext.trackContextType(Interpreter::Context::DIALOGUE);
+                interpreterContext.mpTrackLocals(actor.getClass().getScript(actor));
                 Interpreter::Interpreter interpreter;
                 MWScript::installOpcodes(interpreter);
                 interpreter.run(*program, interpreterContext);

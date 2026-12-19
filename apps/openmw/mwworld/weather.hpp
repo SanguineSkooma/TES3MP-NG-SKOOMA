@@ -1,9 +1,11 @@
 #ifndef GAME_MWWORLD_WEATHER_H
 #define GAME_MWWORLD_WEATHER_H
 
+#include <chrono>
 #include <cstdint>
 #include <map>
 #include <string>
+#include <utility>
 
 #include <osg/Vec4f>
 
@@ -331,6 +333,12 @@ namespace MWWorld
             when requested from elsewhere in the code
         */
         void sendWeather();
+
+        /*
+            Send the weather a script has just set in a region, also when another client creates the
+            weather there
+        */
+        void shareScriptedWeather(const ESM::RefId& regionID);
         /*
             End of tes3mp addition
         */
@@ -430,6 +438,8 @@ namespace MWWorld
             by itself; when set to false, only weather changes sent by the server are used
         */
         bool mWeatherCreationState = false;
+        // The weather scripts set last, and when: every client may run the same script, more than once
+        std::map<ESM::RefId, std::pair<int, std::chrono::steady_clock::time_point>> mScriptedWeather;
         /*
             End of tes3mp addition
         */

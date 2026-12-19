@@ -398,7 +398,15 @@ namespace mwmp
             AUTHORITY_EVENTS = 15,
             // data is what NPCs think of the player, one "key\tvalue" per line (mwmp/NpcMemory.hpp). Client ->
             // server whenever it changes, server -> client on login; the server keeps it for each player
-            PLAYER_NPC_DATA = 16
+            PLAYER_NPC_DATA = 16,
+            // A global mwscript that is only about the world runs on one client for everyone (mwmp/ScriptSync.hpp).
+            // name is the script. key "state": data is its state and target the player who runs it, with
+            // FLAG_RUNNING while it runs; kept by the server. key "stop": another client's script stopped it.
+            // key "set": another client's script set a variable of it, data is "name=value"
+            SCRIPT_STATE = 17,
+            // data is the state of the player's own global mwscripts, one per line. Client -> server when it
+            // changes, server -> client on login; the server keeps it for each player
+            PLAYER_SCRIPTS = 18
         };
 
         enum Flags : uint8_t
@@ -406,7 +414,8 @@ namespace mwmp
             FLAG_NONE = 0,
             FLAG_AUTHORITY_ONLY = 1, // GLOBAL_EVENT: only authority mode scripts should receive it
             FLAG_FROM_SERVER = 2,    // sent by server scripts
-            FLAG_PERSISTENT = 4      // STORAGE_SET: the section survives server restarts
+            FLAG_PERSISTENT = 4,     // STORAGE_SET: the section survives server restarts
+            FLAG_RUNNING = 8         // SCRIPT_STATE: the script is running
         };
 
         uint8_t kind = GLOBAL_EVENT;
@@ -438,6 +447,10 @@ namespace mwmp
         mwmp::Time time;
         std::vector<std::string> synchronizedClientScriptIds;
         std::vector<std::string> synchronizedClientGlobalIds;
+        // Global variables that are never sent
+        std::vector<std::string> ignoredClientGlobalIds;
+        // Whether clients look at the scripts to find out what else has to be sent
+        bool detectClientScripts = false;
 
         std::vector<ClientVariable> clientGlobals;
 

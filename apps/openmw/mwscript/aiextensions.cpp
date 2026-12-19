@@ -1,6 +1,9 @@
 #include "aiextensions.hpp"
 
 #include <algorithm>
+#include <chrono>
+#include <string>
+#include <unordered_map>
 #include <stdexcept>
 
 #include <components/debug/debuglog.hpp>
@@ -45,6 +48,7 @@
 #include "../mwmp/ScriptController.hpp"
 #include "../mwmp/ActorList.hpp"
 #include "../mwmp/MechanicsHelper.hpp"
+#include "../mwmp/CellController.hpp"
 /*
     End of tes3mp addition
 */
@@ -65,6 +69,28 @@ namespace MWScript
             if (!mwmp::Main::isInitialized() || !actor.isInCell() || actor.getCell()->getCell()->isEsm4()
                 || mwmp::PlayerList::isDedicatedPlayer(actor))
                 return;
+
+            // Scripts often repeat the same AI command every frame (StopCombat, AiWander, ModFight...). Every
+            // player's game runs them, so drop a packet identical to the last one sent about the same actor
+            // within the last few seconds; a different command, or the same one later, still goes out
+            {
+                static std::unordered_map<std::string, std::pair<std::string, double>> lastSent;
+                const std::string key = std::to_string(actor.getCellRef().getMpRefNumIndex()) + "-"
+                    + std::to_string(actor.getCellRef().getMpNum()) + "-" + actor.getCellRef().getRefId().serializeText();
+                std::string sig = std::to_string(aiAction) + "|" + std::to_string(distance) + "|"
+                    + std::to_string(duration) + "|" + (repeat ? "1" : "0") + "|" + std::to_string(x) + ","
+                    + std::to_string(y) + "," + std::to_string(z);
+                if (!target.isEmpty())
+                    sig += "|" + target.getCellRef().getRefId().serializeText() + "-"
+                        + std::to_string(target.getCellRef().getMpNum());
+                const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+                auto it = lastSent.find(key);
+                if (it != lastSent.end() && it->second.first == sig && now - it->second.second < 5.0)
+                    return;
+                if (lastSent.size() > 4096)
+                    lastSent.clear();
+                lastSent[key] = { std::move(sig), now };
+            }
             mwmp::BaseActor baseActor;
             baseActor.refNum = actor.getCellRef().getMpRefNumIndex();
             baseActor.mpNum = actor.getCellRef().getMpNum();
@@ -660,10 +686,14 @@ namespace MWScript
                 MWWorld::Ptr actor = R()(runtime);
                 if (!actor.getClass().isActor())
                     return;
+                // tes3mp addition: only a fight that's going on here needs ending elsewhere; scripts that call
+                // StopCombat every frame just in case are otherwise covered by sendAiPacket's repeat filter
+                const bool wasInCombat = actor.getClass().getCreatureStats(actor).getAiSequence().isInCombat();
+
                 MWBase::Environment::get().getMechanicsManager()->stopCombat(actor);
 
                 // tes3mp addition: the fight also ends on the client that runs this actor
-                if (ScriptController::isSending())
+                if (ScriptController::isSending() && (wasInCombat || mwmp::Main::get().getCellController()->isDedicatedActor(actor)))
                     sendAiPacket(actor, MWWorld::Ptr(), mwmp::BaseActorList::STOP_COMBAT);
             }
         };

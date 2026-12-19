@@ -4,6 +4,7 @@
 #include "../mwworld/worldmodel.hpp"
 #include "../mwbase/luamanager.hpp"
 #include "ObjectList.hpp"
+#include "ScriptSync.hpp"
 #include "LuaWorldSync.hpp"
 #include <components/openmw-mp/Utils.hpp>
 #include "Main.hpp"
@@ -452,9 +453,30 @@ void ObjectList::placeObjects(MWWorld::CellStore* cellStore)
         // tes3mp addition: an object placed by a Lua script on this client gets its mpNum instead of a duplicate
         if (!ptrFound && guid == Main::get().getLocalPlayer()->guid)
         {
-            if (MWWorld::Ptr placed = LuaWorldSync::claimPlacement(baseObject.refId, cellStore, baseObject.position))
+            bool gone = false;
+            if (MWWorld::Ptr placed
+                = LuaWorldSync::claimPlacement(baseObject.refId, cellStore, baseObject.position, &gone))
             {
                 placed.getCellRef().setMpNum(baseObject.mpNum);
+                continue;
+            }
+            if (gone)
+            {
+                // Taken before the server answered: delete the server's copy instead of placing a second one here.
+                // Sent once this packet is processed, since this list may be the shared one being read
+                BaseObject deleted = baseObject;
+                deleted.refNum = 0;
+                const ESM::Cell deleteCell = cellStore->getCell()->getEsm3();
+                LuaWorldSync::post([deleted, deleteCell] {
+                    ObjectList* deleteList = Main::get().getNetworking()->getObjectList();
+                    deleteList->reset();
+                    deleteList->packetOrigin = CLIENT_GAMEPLAY;
+                    deleteList->cell = deleteCell;
+                    deleteList->addBaseObject(deleted);
+                    deleteList->sendObjectDelete();
+                });
+                LOG_APPEND(TimedLog::LOG_INFO, "- %s %i-%i was taken before the server placed it: deleting it",
+                    baseObject.refId.c_str(), baseObject.refNum, baseObject.mpNum);
                 continue;
             }
         }
@@ -704,7 +726,7 @@ void ObjectList::lockObjects(MWWorld::CellStore* cellStore)
 
             if (baseObject.lockLevel > 0)
                 ptrFound.getCellRef().lock(baseObject.lockLevel);
-            else
+            else if (ptrFound.getCellRef().isLocked()) // unlock() negates the level, so never unlock twice
                 ptrFound.getCellRef().unlock();
         }
     }
@@ -1148,8 +1170,31 @@ void ObjectList::setClientLocals(MWWorld::CellStore* cellStore)
             LOG_APPEND(TimedLog::LOG_VERBOSE, "-- Found %s %i-%i", ptrFound.getCellRef().getRefId().serializeText().c_str(),
                                ptrFound.getCellRef().getRefNum(), ptrFound.getCellRef().getMpNum());
 
+            // An object whose script hasn't run yet has no variables
+            const ESM::RefId scriptId = ptrFound.getClass().getScript(ptrFound);
+            const ESM::Script* script = scriptId.empty()
+                ? nullptr
+                : MWBase::Environment::get().getESMStore()->get<ESM::Script>().search(scriptId);
+            if (script == nullptr)
+                continue;
+            ptrFound.getRefData().setLocals(*script);
+            MWScript::Locals& locals = ptrFound.getRefData().getLocals();
+
             for (const auto& clientLocal : baseObject.clientLocals)
             {
+                const std::size_t index = static_cast<std::size_t>(clientLocal.internalIndex);
+                const std::size_t count = clientLocal.variableType == mwmp::VARIABLE_TYPE::SHORT ? locals.mShorts.size()
+                    : clientLocal.variableType == mwmp::VARIABLE_TYPE::LONG                      ? locals.mLongs.size()
+                    : clientLocal.variableType == mwmp::VARIABLE_TYPE::FLOAT                     ? locals.mFloats.size()
+                                                                                                 : 0;
+                const double value = clientLocal.variableType == mwmp::VARIABLE_TYPE::FLOAT
+                    ? static_cast<double>(clientLocal.floatValue)
+                    : static_cast<double>(clientLocal.intValue);
+                if (index >= count
+                    || !ScriptSync::get().acceptsLocal(
+                        ptrFound, clientLocal.variableType, clientLocal.internalIndex, value))
+                    continue;
+
                 std::string valueAsString;
                 std::string variableTypeAsString;
 
@@ -1165,11 +1210,11 @@ void ObjectList::setClientLocals(MWWorld::CellStore* cellStore)
                 }
 
                 if (clientLocal.variableType == mwmp::VARIABLE_TYPE::SHORT)
-                    ptrFound.getRefData().getLocals().mShorts.at(clientLocal.internalIndex) = clientLocal.intValue;
+                    locals.mShorts[index] = clientLocal.intValue;
                 else if (clientLocal.variableType == mwmp::VARIABLE_TYPE::LONG)
-                    ptrFound.getRefData().getLocals().mLongs.at(clientLocal.internalIndex) = clientLocal.intValue;
+                    locals.mLongs[index] = clientLocal.intValue;
                 else if (clientLocal.variableType == mwmp::VARIABLE_TYPE::FLOAT)
-                    ptrFound.getRefData().getLocals().mFloats.at(clientLocal.internalIndex) = clientLocal.floatValue;
+                    locals.mFloats[index] = clientLocal.floatValue;
             }
         }
     }

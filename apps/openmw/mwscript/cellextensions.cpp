@@ -23,6 +23,9 @@
 
 #include "../mwmechanics/actorutil.hpp"
 
+#include "../mwmp/ScriptController.hpp" // tes3mp addition
+#include "../mwmp/ScriptSync.hpp" // tes3mp addition
+
 namespace MWScript
 {
     namespace Cell
@@ -173,6 +176,12 @@ namespace MWScript
 
                 std::string_view current = MWBase::Environment::get().getWorld()->getCellName(cell);
                 bool match = Misc::StringUtils::ciCompareLen(name, current, name.length()) == 0;
+
+                // tes3mp addition: a script that runs on one client for everyone asks about every player
+                if (!match
+                    && mwmp::ScriptSync::get().asksAboutEveryPlayer(
+                        ScriptController::getPacketOrigin(runtime), runtime.getContext().getCurrentScriptName()))
+                    match = mwmp::ScriptSync::isAnyPlayerInCell(name);
 
                 runtime.push(match ? 1 : 0);
             }

@@ -44,12 +44,14 @@ void PacketLuaMessage::Packet(RakNet::BitStream *newBitstream, bool send)
         RW(message.flags, send);
         RW(message.name, send, true);
 
-        if (message.kind == LuaMessage::STORAGE_SET || message.kind == LuaMessage::RECORD)
+        if (message.kind == LuaMessage::STORAGE_SET || message.kind == LuaMessage::RECORD
+            || message.kind == LuaMessage::SCRIPT_STATE)
             RW(message.key, send, true);
 
         if (message.kind == LuaMessage::LOCAL_EVENT || message.kind == LuaMessage::AUTHORITY
             || message.kind == LuaMessage::LOCAL_STATE || message.kind == LuaMessage::REMOTE_CALL
-            || message.kind == LuaMessage::EFFECT || message.kind == LuaMessage::ITEM_DATA)
+            || message.kind == LuaMessage::EFFECT || message.kind == LuaMessage::ITEM_DATA
+            || message.kind == LuaMessage::SCRIPT_STATE)
         {
             uint8_t kind = message.target.kind;
             RW(kind, send);

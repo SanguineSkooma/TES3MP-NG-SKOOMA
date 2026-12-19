@@ -308,6 +308,33 @@ A single `ID_LUA_MESSAGE` worldstate packet carries a list of messages: `kind`, 
 `cell` and a binary payload. Events and storage values use OpenMW's Lua serialization format with network object ids.
 The authority's saved state is a list of `(path, data, timers)` entries, and the server stores it as an opaque blob.
 
+## Original-game scripts
+
+mwscript isn't Lua, but shares the message channel (`SCRIPT_STATE` and `PLAYER_SCRIPTS` messages). The server has no
+game data, so each client reads all scripts and dialogue results after loading (`mwmp/ScriptAnalysis`, about 1.5
+seconds in a separate thread for 16,000 scripts) and, having the same files, reaches the same conclusions.
+`mwmp/ScriptSync` acts on them:
+
+* **Global variables** that describe the world, such as quest progress, are shared and saved with the world if
+  `config.shareJournal` is on; those about a player are saved with that player. The lists in
+  `clientVariableScopes.lua` win over the analysis.
+* **Variables of object scripts** that hold state (an "already done" flag, a lever's position) are shared. Timers,
+  positions and anything about the player using the object aren't.
+* **Global scripts only about the world** run on one client. The others keep a copy of the variables but don't run
+  it. The server stores the state in `data/lua/globalScripts.bin` and passes the script on when its player leaves.
+  Scripts about the player and startup scripts run on every client. In a shared script, `GetPCCell` and
+  `GetDistance player` consider every player.
+* **Enable, Disable, Lock and Unlock** are compared with the object's real state. Where scripts switch on the
+  player's distance, only the client that simulates the object decides.
+* **Placed and spawned objects**: CoreScripts refuses a script's object if another session's copy of that script
+  already placed the same one there.
+* Repeated changes are sent less and less often.
+
+`config.detectClientScriptVariables = false` turns the analysis off and goes back to the listed names only.
+
+Lua's `addScript` and `removeScript` are forwarded to the client that simulates the object, and weather set by Lua is
+sent to the server. A player's `onTeleported` handlers may now queue actions even when a script caused the teleport.
+
 ## Engine changes beyond Lua
 
 Gameplay that one client decides and the others must follow, made consistent in 0.51.6:

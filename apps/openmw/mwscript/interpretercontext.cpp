@@ -217,8 +217,21 @@ namespace MWScript
 
         Local variable changes of one script run, sent together once the run is over
     */
+    void InterpreterContext::mpTrackLocals(const ESM::RefId& script)
+    {
+        if (script.empty() || !mwmp::Main::isInitialized())
+            return;
+        mwmp::ScriptSync& sync = mwmp::ScriptSync::get();
+        mMpLocalScript = script;
+        mMpRules = sync.getRules(script);
+        mMpSendsAllLocals = sync.isListedScript(script);
+    }
+
     void InterpreterContext::mpRecordLocal(int variableType, int index, double oldValue, double newValue)
     {
+        if (!mMpSendsAllLocals
+            && (mMpRules == nullptr || mMpRules->get(variableType, index) == mwmp::ScriptSync::RULE_NONE))
+            return;
         const auto [it, inserted] = mMpLocalChanges.try_emplace({ variableType, index }, oldValue, newValue);
         if (!inserted)
             it->second.second = newValue;
@@ -228,32 +241,37 @@ namespace MWScript
     {
         if (mMpLocalChanges.empty())
             return;
-        const auto changes = std::exchange(mMpLocalChanges, {});
+        const auto recorded = std::exchange(mMpLocalChanges, {});
         if (!mwmp::Main::isInitialized() || mReference.isEmpty() || !mReference.isInCell())
             return;
+        std::vector<mwmp::ScriptSync::LocalChange> changes;
+        for (const auto& [variable, change] : recorded)
+            changes.push_back({ variable.first, variable.second, change.first, change.second });
+        mwmp::ScriptSync::get().localsChanged(mReference, mMpLocalScript, changes,
+            ScriptController::getPacketOriginFromContextType(getContextType()), getCurrentScriptName(),
+            mMpSendsAllLocals);
+    }
 
-        mwmp::ObjectList* objectList = mwmp::Main::get().getNetworking()->getObjectList();
-        objectList->reset();
-        objectList->packetOrigin = ScriptController::getPacketOriginFromContextType(getContextType());
-        objectList->originClientScript = getCurrentScriptName().serializeText();
+    bool InterpreterContext::mpGlobalChanging(
+        std::string_view name, int variableType, double oldValue, double newValue)
+    {
+        return mwmp::ScriptSync::get().globalChanging(name, variableType, oldValue, newValue,
+            ScriptController::getPacketOriginFromContextType(getContextType()), getCurrentScriptName(), sendPackets);
+    }
 
-        for (const auto& [variable, change] : changes)
-        {
-            const auto [type, index] = variable;
-            const auto [oldValue, newValue] = change;
-            if (type == mwmp::VARIABLE_TYPE::FLOAT)
-            {
-                // Timers: only once per whole unit
-                if (std::floor(oldValue) != std::floor(newValue))
-                    objectList->addClientScriptLocal(mReference, index, static_cast<float>(newValue));
-            }
-            else if (oldValue != newValue)
-                objectList->addClientScriptLocal(
-                    mReference, index, static_cast<int>(newValue), static_cast<mwmp::VARIABLE_TYPE>(type));
-        }
-
-        if (!objectList->baseObjects.empty())
-            objectList->sendClientScriptLocal();
+    void InterpreterContext::mpMemberChanged(const ESM::RefId& objectId, const ESM::RefId& script,
+        std::string_view name, int variableType, int index, double oldValue, double newValue, bool global)
+    {
+        if (oldValue == newValue || !mwmp::Main::isInitialized())
+            return;
+        mwmp::ScriptSync& sync = mwmp::ScriptSync::get();
+        if (global)
+            sync.globalScriptVariableSet(script, name, newValue);
+        else
+            sync.localsChanged(getReferenceImp(objectId, false), script,
+                { { variableType, index, oldValue, newValue } },
+                ScriptController::getPacketOriginFromContextType(getContextType()), getCurrentScriptName(),
+                sync.isListedScript(script));
     }
 
     InterpreterContext::~InterpreterContext()
@@ -293,11 +311,9 @@ namespace MWScript
         /*
             Start of tes3mp addition
 
-            Send an ID_CLIENT_SCRIPT_LOCAL packet when a local short changes its value if
-            it is being set in a script that has been approved for packet sending
+            Send a local variable that other players need too, once this run of the script is over
         */
-        if (sendPackets)
-            mpRecordLocal(mwmp::VARIABLE_TYPE::SHORT, index, mpOldValue, value);
+        mpRecordLocal(mwmp::VARIABLE_TYPE::SHORT, index, mpOldValue, value);
         /*
             End of tes3mp addition
         */
@@ -325,11 +341,9 @@ namespace MWScript
         /*
             Start of tes3mp addition
 
-            Send an ID_CLIENT_SCRIPT_LOCAL packet when a local long changes its value if
-            it is being set in a script that has been approved for packet sending
+            Send a local variable that other players need too, once this run of the script is over
         */
-        if (sendPackets)
-            mpRecordLocal(mwmp::VARIABLE_TYPE::LONG, index, mpOldValue, value);
+        mpRecordLocal(mwmp::VARIABLE_TYPE::LONG, index, mpOldValue, value);
         /*
             End of tes3mp addition
         */
@@ -361,12 +375,9 @@ namespace MWScript
         /*
             Start of tes3mp addition
 
-            Send an ID_CLIENT_SCRIPT_LOCAL packet when a local float changes its value if
-            its value has changed enough and it is being set in a script that has been approved
-            for packet sending
+            Send a local variable that other players need too, once this run of the script is over
         */
-        if (sendPackets)
-            mpRecordLocal(mwmp::VARIABLE_TYPE::FLOAT, index, oldValue, value);
+        mpRecordLocal(mwmp::VARIABLE_TYPE::FLOAT, index, oldValue, value);
         /*
             End of tes3mp addition
         */
@@ -412,9 +423,8 @@ namespace MWScript
         if (getGlobalShort(name) == value)
             return;
 
-        if (sendPackets || mwmp::Main::isValidPacketGlobal(name))
-            mwmp::Main::get().getNetworking()->getWorldstate()->sendClientGlobal(
-                std::string(name), value, mwmp::VARIABLE_TYPE::SHORT);
+        if (!mpGlobalChanging(name, mwmp::VARIABLE_TYPE::SHORT, getGlobalShort(name), value))
+            return;
         /*
             End of tes3mp addition
         */
@@ -433,9 +443,8 @@ namespace MWScript
         if (getGlobalLong(name) == value)
             return;
 
-        if (sendPackets || mwmp::Main::isValidPacketGlobal(name))
-            mwmp::Main::get().getNetworking()->getWorldstate()->sendClientGlobal(
-                std::string(name), value, mwmp::VARIABLE_TYPE::LONG);
+        if (!mpGlobalChanging(name, mwmp::VARIABLE_TYPE::LONG, getGlobalLong(name), value))
+            return;
         /*
             End of tes3mp addition
         */
@@ -456,8 +465,8 @@ namespace MWScript
         if (oldValue == value)
             return;
 
-        if (std::floor(oldValue) != std::floor(value) && (sendPackets || mwmp::Main::isValidPacketGlobal(name)))
-            mwmp::Main::get().getNetworking()->getWorldstate()->sendClientGlobal(std::string(name), value);
+        if (!mpGlobalChanging(name, mwmp::VARIABLE_TYPE::FLOAT, oldValue, value))
+            return;
         /*
             End of tes3mp addition
         */
@@ -715,62 +724,62 @@ namespace MWScript
 
     void InterpreterContext::setMemberShort(ESM::RefId id, std::string_view name, int value, bool global)
     {
-        /*
-            Start of tes3mp addition
-
-            Keep the object's id, because getMemberLocals() replaces it with its script's id
-        */
-        const ESM::RefId objectId = id;
-        /*
-            End of tes3mp addition
-        */
-
+        const ESM::RefId objectId = id; // tes3mp addition: getMemberLocals() replaces it with its script's id
         Locals& locals = getMemberLocals(global, id);
 
         /*
             Start of tes3mp change (minor)
 
-            Declare an integer so it can be reused below for multiplayer script sync purposes
+            Send the change if other players need it too
         */
         const int index = findLocalVariableIndex(id, name, 's');
+        const double oldValue = locals.mShorts[index];
         locals.mShorts[index] = static_cast<Interpreter::Type_Short>(value);
+        mpMemberChanged(
+            objectId, id, name, mwmp::VARIABLE_TYPE::SHORT, index, oldValue, locals.mShorts[index], global);
         /*
             End of tes3mp change (minor)
         */
-
-        /*
-            Start of tes3mp addition
-
-            Send an ID_SCRIPT_MEMBER_SHORT packet every time a member short changes its value
-            in a script approved for packet sending
-        */
-        if (sendPackets && !global)
-        {
-            mwmp::ObjectList* objectList = mwmp::Main::get().getNetworking()->getObjectList();
-            objectList->reset();
-            objectList->packetOrigin = ScriptController::getPacketOriginFromContextType(getContextType());
-            objectList->originClientScript = getCurrentScriptName().serializeText();
-            objectList->addScriptMemberShort(objectId.serializeText(), index, value);
-            objectList->sendScriptMemberShort();
-        }
-        /*
-            End of tes3mp addition
-        */
     }
-
 
     void InterpreterContext::setMemberLong(ESM::RefId id, std::string_view name, int value, bool global)
     {
+        const ESM::RefId objectId = id; // tes3mp addition: getMemberLocals() replaces it with its script's id
         Locals& locals = getMemberLocals(global, id);
 
-        locals.mLongs[findLocalVariableIndex(id, name, 'l')] = value;
+        /*
+            Start of tes3mp change (minor)
+
+            Send the change if other players need it too
+        */
+        const int index = findLocalVariableIndex(id, name, 'l');
+        const double oldValue = locals.mLongs[index];
+        locals.mLongs[index] = value;
+        mpMemberChanged(
+            objectId, id, name, mwmp::VARIABLE_TYPE::LONG, index, oldValue, locals.mLongs[index], global);
+        /*
+            End of tes3mp change (minor)
+        */
     }
 
     void InterpreterContext::setMemberFloat(ESM::RefId id, std::string_view name, float value, bool global)
     {
+        const ESM::RefId objectId = id; // tes3mp addition: getMemberLocals() replaces it with its script's id
         Locals& locals = getMemberLocals(global, id);
 
-        locals.mFloats[findLocalVariableIndex(id, name, 'f')] = value;
+        /*
+            Start of tes3mp change (minor)
+
+            Send the change if other players need it too
+        */
+        const int index = findLocalVariableIndex(id, name, 'f');
+        const double oldValue = locals.mFloats[index];
+        locals.mFloats[index] = value;
+        mpMemberChanged(
+            objectId, id, name, mwmp::VARIABLE_TYPE::FLOAT, index, oldValue, locals.mFloats[index], global);
+        /*
+            End of tes3mp change (minor)
+        */
     }
 
     MWWorld::Ptr InterpreterContext::getReference(bool required) const

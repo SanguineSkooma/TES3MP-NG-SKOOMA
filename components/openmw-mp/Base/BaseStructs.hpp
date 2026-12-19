@@ -58,6 +58,9 @@ namespace mwmp
         int intValue;
         float floatValue;
         std::string stringValue;
+
+        // A global variable that is about the world, according to the scripts that use it (see ScriptSync)
+        bool isShared = false;
     };
 
     struct Time

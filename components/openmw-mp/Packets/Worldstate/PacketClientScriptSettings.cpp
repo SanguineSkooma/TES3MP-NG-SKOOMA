@@ -48,4 +48,24 @@ void PacketClientScriptSettings::Packet(RakNet::BitStream *newBitstream, bool se
     {
         RW(clientGlobalId, send, true);
     }
+
+    uint32_t ignoredGlobalsCount;
+
+    if (send)
+        ignoredGlobalsCount = static_cast<uint32_t>(worldstate->ignoredClientGlobalIds.size());
+
+    RW(ignoredGlobalsCount, send);
+
+    if (!send)
+    {
+        worldstate->ignoredClientGlobalIds.clear();
+        worldstate->ignoredClientGlobalIds.resize(ignoredGlobalsCount);
+    }
+
+    for (auto &&ignoredGlobalId : worldstate->ignoredClientGlobalIds)
+    {
+        RW(ignoredGlobalId, send, true);
+    }
+
+    RW(worldstate->detectClientScripts, send);
 }

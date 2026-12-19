@@ -5,6 +5,7 @@
 #include <apps/openmw/mwbase/world.hpp>
 #include <apps/openmw/mwbase/environment.hpp>
 #include "../WorldstateProcessor.hpp"
+#include "../../ScriptSync.hpp"
 
 namespace mwmp
 {
@@ -18,6 +19,8 @@ namespace mwmp
 
         virtual void Do(WorldstatePacket &packet, Worldstate &worldstate)
         {
+            ScriptSync::get().applySettings(worldstate);
+
             LOG_MESSAGE_SIMPLE(TimedLog::LOG_INFO, "Received ID_CLIENT_SCRIPT_SETTINGS making us send packets for the following globals:");
             std::string debugMessage = "";
 

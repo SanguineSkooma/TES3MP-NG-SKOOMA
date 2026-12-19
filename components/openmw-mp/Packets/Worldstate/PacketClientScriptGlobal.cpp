@@ -30,6 +30,7 @@ void PacketClientScriptGlobal::Packet(RakNet::BitStream *newBitstream, bool send
     {
         RW(clientGlobal.id, send, true);
         RW(clientGlobal.variableType, send);
+        RW(clientGlobal.isShared, send);
 
         if (clientGlobal.variableType == mwmp::VARIABLE_TYPE::SHORT || clientGlobal.variableType == mwmp::VARIABLE_TYPE::LONG)
             RW(clientGlobal.intValue, send);

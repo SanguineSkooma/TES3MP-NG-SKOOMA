@@ -56,9 +56,12 @@ private:
     static void persistRecords();
     static void persistItemData();
     static void persistLocalStates();
+    static void persistScripts();
+    static void processScriptState(Player& sender, const mwmp::LuaMessage& message);
     static std::filesystem::path playerStatePath(const Player& player);
     static std::filesystem::path npcDataPath(const Player& player);
     static std::filesystem::path clientGlobalStatePath(const Player& player);
+    static std::filesystem::path playerScriptsPath(const Player& player);
     static void sendLocalStates(Player& player, const std::string& cellDescription);
     static Player* getCellAuthority(const std::string& cellDescription);
     static Cell* findCell(const std::string& cellDescription);
@@ -76,6 +79,16 @@ private:
     // Saved state of local scripts: cell short description -> object -> state
     static std::map<std::string, std::map<std::string, std::pair<mwmp::NetObjectId, std::string>>> sLocalStates;
     static bool sDropCurrentEvent;
+    // Global mwscripts that one client runs for everyone: id -> its last state. While one runs without an owner,
+    // because nobody was online, the next player to arrive takes it over
+    struct SharedScript
+    {
+        bool running = false;
+        uint64_t owner = 0;
+        std::string state;
+    };
+    static std::map<std::string, SharedScript> sSharedScripts;
+    static mwmp::LuaMessage makeScriptState(const std::string& id, const SharedScript& script);
     // Records created by Lua, in creation order: id, content hash, ESM data
     struct Record
     {

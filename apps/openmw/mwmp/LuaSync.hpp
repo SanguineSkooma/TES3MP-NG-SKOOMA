@@ -94,6 +94,9 @@ namespace mwmp
         std::string dataToNetwork(std::string_view data) const;
         std::string dataToLocal(std::string_view data) const;
 
+        // Sends a message with the next update()
+        void queue(LuaMessage&& message);
+
         // Incoming, called by the worldstate processor. Messages are only queued here: they are applied by
         // updateLua(), which MWLua::LuaManager calls from the thread that runs Lua.
         void receive(const std::vector<LuaMessage>& messages);
@@ -110,7 +113,6 @@ namespace mwmp
         // it, or the server's scripts asked for it (policy "serverEvents")
         bool forwardsGlobalEvent(std::string_view eventName) const;
         void sendAuthorityEvents(float dt);
-        void queue(LuaMessage&& message);
         void sendGlobalState();
         void addSharedRecord(const LuaMessage& message);
 

@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -22,6 +23,7 @@ namespace ESM
     class ESMWriter;
     class ESMReader;
     struct FormId;
+    struct GlobalScript;
     using RefNum = FormId;
 }
 
@@ -88,6 +90,17 @@ namespace MWScript
         Locals& getLocals(const ESM::RefId& name);
         ///< If the script \a name has not been added as a global script yet, it is added
         /// automatically, but is not set to running state.
+
+        /*
+            Start of tes3mp addition
+
+            The state of one script, to send it to the server and to take over what the server sent
+        */
+        std::optional<ESM::GlobalScript> save(const ESM::RefId& name) const;
+        void restore(const ESM::GlobalScript& script);
+        /*
+            End of tes3mp addition
+        */
 
         const GlobalScriptDesc* getScriptIfPresent(const ESM::RefId& name) const;
 

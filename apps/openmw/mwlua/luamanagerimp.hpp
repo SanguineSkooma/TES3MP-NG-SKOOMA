@@ -207,6 +207,7 @@ namespace MWLua
         void mpDeliverLocalEvent(ESM::RefNum target, std::string name, std::string data);
         // Make a global script call that another client sent for an object this client simulates
         void mpRemoteCall(ESM::RefNum target, const std::string& op, std::string_view data);
+        void mpChangeLocalScript(const MWWorld::Ptr& ptr, bool add, const sol::table& args);
         // Play a sound, visual effect or animation that a script of another client played
         void mpApplyEffect(ESM::RefNum target, const std::string& op, std::string_view data);
         // Set a world item's condition, enchantment charge or soul that another client changed
@@ -272,6 +273,7 @@ namespace MWLua
         bool mGlobalScriptsStarted = false;
         bool mProcessingInputEvents = false;
         bool mApplyingDelayedActions = false;
+        bool mRunningTeleportHandlers = false; // tes3mp addition
         bool mNewGameStarted = false;
         bool mReloadAllScriptsRequested = false;
         bool mRunningSynchronizedUpdates = false;

@@ -171,11 +171,52 @@ namespace MWScript
         return iter->second->mRunning;
     }
 
+    /*
+        Start of tes3mp addition
+    */
+    std::optional<ESM::GlobalScript> GlobalScripts::save(const ESM::RefId& name) const
+    {
+        const auto iter = mScripts.find(name);
+        if (iter == mScripts.end())
+            return std::nullopt;
+        ESM::GlobalScript script = std::visit(ScriptCreatingVisitor{}, iter->second->mTarget);
+        script.mId = name;
+        script.mRunning = iter->second->mRunning;
+        iter->second->mLocals.write(script.mLocals, name);
+        return script;
+    }
+
+    void GlobalScripts::restore(const ESM::GlobalScript& script)
+    {
+        const ESM::Script* record = mStore.get<ESM::Script>().search(script.mId);
+        if (record == nullptr)
+            return;
+        auto iter = mScripts.find(script.mId);
+        if (iter == mScripts.end())
+        {
+            auto desc = std::make_shared<GlobalScriptDesc>();
+            desc->mLocals.configure(*record);
+            iter = mScripts.emplace(script.mId, std::move(desc)).first;
+        }
+        if (!script.mTargetId.empty() || script.mTargetRef.isSet())
+            iter->second->mTarget = std::make_pair(script.mTargetRef, script.mTargetId);
+        iter->second->mRunning = script.mRunning;
+        iter->second->mLocals.read(script.mLocals, script.mId);
+    }
+    /*
+        End of tes3mp addition
+    */
+
     void GlobalScripts::run()
     {
+        // tes3mp addition: not before the server has sent what they continue from
+        if (mwmp::ScriptSync::get().holdsGlobalScripts())
+            return;
+
         for (const auto& script : mScripts)
         {
-            if (script.second->mRunning)
+            // tes3mp change: a script that is only about the world runs on one client for everyone
+            if (script.second->mRunning && mwmp::ScriptSync::get().runsHere(script.first))
             {
                 MWScript::InterpreterContext context(script.second);
 

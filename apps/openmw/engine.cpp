@@ -213,6 +213,7 @@ void OMW::Engine::executeLocalScripts()
 
         interpreterContext.trackContextType(Interpreter::Context::SCRIPT_LOCAL);
         interpreterContext.trackCurrentScriptName(script.first);
+        interpreterContext.mpTrackLocals(script.first);
         /*
             End of tes3mp addition
         */

@@ -55,7 +55,7 @@ Cell *CellController::getCellByXY(int x, int y)
 
     if (it == cells.end())
     {
-        LOG_APPEND(TimedLog::LOG_INFO, "- Attempt to get Cell at %i, %i failed!", x, y);
+        LOG_APPEND(TimedLog::LOG_VERBOSE, "- Attempt to get Cell at %i, %i failed!", x, y);
         return nullptr;
     }
 
@@ -71,7 +71,7 @@ Cell *CellController::getCellByName(std::string cellName)
 
     if (it == cells.end())
     {
-        LOG_APPEND(TimedLog::LOG_INFO, "- Attempt to get Cell at %s failed!", cellName.c_str());
+        LOG_APPEND(TimedLog::LOG_VERBOSE, "- Attempt to get Cell at %s failed!", cellName.c_str());
         return nullptr;
     }
 

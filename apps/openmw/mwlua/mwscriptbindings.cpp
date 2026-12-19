@@ -28,6 +28,7 @@
 #include "../mwmp/ObjectList.hpp"
 #include "../mwmp/LocalPlayer.hpp"
 #include "../mwmp/LuaSync.hpp"
+#include "../mwmp/ScriptSync.hpp"
 #include "../mwmp/PlayerList.hpp"
 #include <components/compiler/locals.hpp>
 /*
@@ -85,40 +86,30 @@ namespace MWLua
 {
 
     /*
-        tes3mp addition: a Lua change to a local variable of an mwscript the server synchronizes (its
-        clientScriptSettings) is sent like the same change made by the mwscript itself
+        tes3mp addition: a Lua change to a variable of an mwscript is shared like the same change made by another
+        mwscript. Lua may run beside the main thread; packets are sent from it, once the change is applied
     */
-    static void sendLocalVariableNow(MWScriptRef& ref, char type, int index);
-
-    // Lua may run beside the main thread; packets are sent from it, once the change is applied
-    static void sendLocalVariable(const MWScriptRef& ref, char type, int index)
+    static void sendLocalVariable(const MWScriptRef& ref, char type, int index, double oldValue, double newValue)
     {
-        if (!ref.mObj || !mwmp::LuaSync::isEnabled() || !mwmp::Main::isValidPacketScript(ref.mId))
+        if (oldValue == newValue || !mwmp::LuaSync::isEnabled())
             return;
-        mwmp::LuaWorldSync::post(
-            [copy = MWScriptRef(ref), type, index]() mutable { sendLocalVariableNow(copy, type, index); });
-    }
-
-    static void sendLocalVariableNow(MWScriptRef& ref, char type, int index)
-    {
-        const MWWorld::Ptr ptr = ref.mObj->ptr();
-        if (ptr.isEmpty() || !ptr.isInCell() || ptr.getCell()->getCell()->isEsm4()
-            || !mwmp::Main::get().getLocalPlayer()->isLoggedIn())
+        if (!ref.mObj)
+        {
+            const std::vector<std::string>& names
+                = MWBase::Environment::get().getScriptManager()->getLocals(ref.mId).get(type);
+            mwmp::LuaWorldSync::post([script = ref.mId, name = names.at(index), newValue] {
+                mwmp::ScriptSync::get().globalScriptVariableSet(script, name, newValue);
+            });
             return;
-        const MWScript::Locals& locals = ref.getLocals();
-        mwmp::ObjectList* objectList = mwmp::Main::get().getNetworking()->getObjectList();
-        objectList->reset();
-        objectList->packetOrigin = mwmp::CLIENT_SCRIPT_LOCAL;
-        objectList->originClientScript = ref.mId.serializeText();
-        if (type == 's')
-            objectList->addClientScriptLocal(ptr, index, locals.mShorts.at(index), mwmp::VARIABLE_TYPE::SHORT);
-        else if (type == 'l')
-            objectList->addClientScriptLocal(ptr, index, locals.mLongs.at(index), mwmp::VARIABLE_TYPE::LONG);
-        else if (type == 'f')
-            objectList->addClientScriptLocal(ptr, index, locals.mFloats.at(index));
-        else
-            return;
-        objectList->sendClientScriptLocal();
+        }
+        const int variableType = type == 's' ? mwmp::VARIABLE_TYPE::SHORT
+            : type == 'l'                    ? mwmp::VARIABLE_TYPE::LONG
+                                             : mwmp::VARIABLE_TYPE::FLOAT;
+        mwmp::LuaWorldSync::post([script = ref.mId, object = *ref.mObj, variableType, index, oldValue, newValue] {
+            mwmp::ScriptSync& sync = mwmp::ScriptSync::get();
+            sync.localsChanged(object.ptrOrEmpty(), script, { { variableType, index, oldValue, newValue } },
+                mwmp::CLIENT_SCRIPT_LOCAL, ESM::RefId::stringRefId("lua"), sync.isListedScript(script));
+        });
     }
 
     float getGlobalVariableValue(const std::string_view globalId)
@@ -236,12 +227,14 @@ namespace MWLua
             [](MWScriptVariables& s, std::string_view var, double val) {
                 MWScript::Locals& locals = s.mRef.getLocals();
                 const std::string name = Misc::StringUtils::lowerCase(var);
+                const double before = locals.getVarAsDouble(s.mRef.mId, name); // tes3mp addition
                 if (!locals.setVar(s.mRef.mId, name, val))
                     throw std::runtime_error(
                         "No variable \"" + std::string(var) + "\" in mwscript " + s.mRef.mId.toDebugString());
                 // tes3mp addition
                 const Compiler::Locals& declared = MWBase::Environment::get().getScriptManager()->getLocals(s.mRef.mId);
-                sendLocalVariable(s.mRef, declared.getType(name), declared.getIndex(name));
+                sendLocalVariable(s.mRef, declared.getType(name), declared.getIndex(name), before,
+                    locals.getVarAsDouble(s.mRef.mId, name));
             },
             [](MWScriptVariables& s, std::size_t index, double val) {
                 auto& locals = s.mRef.getLocals();
@@ -249,22 +242,31 @@ namespace MWLua
                     throw std::runtime_error("Index out of range in mwscript " + s.mRef.mId.toDebugString());
                 if (index <= locals.mShorts.size())
                 {
+                    const double before = locals.mShorts[index - 1]; // tes3mp addition
                     locals.mShorts[index - 1] = static_cast<Interpreter::Type_Short>(val);
-                    sendLocalVariable(s.mRef, 's', static_cast<int>(index - 1)); // tes3mp addition
+                    // tes3mp addition
+                    sendLocalVariable(
+                        s.mRef, 's', static_cast<int>(index - 1), before, locals.mShorts[index - 1]);
                     return;
                 }
                 index -= locals.mShorts.size();
                 if (index <= locals.mLongs.size())
                 {
+                    const double before = locals.mLongs[index - 1]; // tes3mp addition
                     locals.mLongs[index - 1] = static_cast<Interpreter::Type_Integer>(val);
-                    sendLocalVariable(s.mRef, 'l', static_cast<int>(index - 1)); // tes3mp addition
+                    // tes3mp addition
+                    sendLocalVariable(
+                        s.mRef, 'l', static_cast<int>(index - 1), before, locals.mLongs[index - 1]);
                     return;
                 }
                 index -= locals.mLongs.size();
                 if (index <= locals.mFloats.size())
                 {
+                    const double before = locals.mFloats[index - 1]; // tes3mp addition
                     locals.mFloats[index - 1] = static_cast<Interpreter::Type_Float>(val);
-                    sendLocalVariable(s.mRef, 'f', static_cast<int>(index - 1)); // tes3mp addition
+                    // tes3mp addition
+                    sendLocalVariable(
+                        s.mRef, 'f', static_cast<int>(index - 1), before, locals.mFloats[index - 1]);
                 }
             });
         mwscriptVars[sol::meta_function::pairs] = [](MWScriptVariables& s) {

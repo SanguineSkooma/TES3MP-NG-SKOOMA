@@ -35,7 +35,6 @@ namespace mwmp
         static const Main &get();
         static void frame(float dt);
 
-        static bool isValidPacketScript(std::string_view scriptId);
         static bool isValidPacketScript(const ESM::RefId& scriptId);
         static bool isValidPacketGlobal(std::string_view globalId);
 

@@ -20,6 +20,7 @@
 #include "../mwmp/Main.hpp"
 #include "../mwmp/Networking.hpp"
 #include "../mwmp/Worldstate.hpp"
+#include "../mwmp/LuaWorldSync.hpp"
 /*
     End of tes3mp addition
 */
@@ -870,6 +871,34 @@ namespace MWWorld
         mwmp::Worldstate* worldstate = mwmp::Main::get().getNetworking()->getWorldstate();
         worldstate->sendWeather(Utils::refIdToString(mCurrentRegion), mCurrentWeather, mNextWeather, mQueuedWeather,
             mTransitionFactor);
+    }
+
+    void WeatherManager::shareScriptedWeather(const ESM::RefId& regionID)
+    {
+        if (!mwmp::LuaWorldSync::isActive())
+            return;
+        const auto it = mRegions.find(regionID);
+        if (it == mRegions.end())
+            return;
+        // Sent already by addWeatherTransition
+        if (it->first == mCurrentRegion && mWeatherCreationState)
+            return;
+
+        const int weather = it->second.getWeather();
+        const auto now = std::chrono::steady_clock::now();
+        const auto [last, inserted] = mScriptedWeather.try_emplace(regionID, weather, now);
+        if (!inserted && last->second.first == weather && now - last->second.second < std::chrono::seconds(30))
+            return;
+        last->second = { weather, now };
+
+        // Lua may run beside the main thread, which sends packets
+        mwmp::LuaWorldSync::post([this, regionID, weather] {
+            if (regionID == mCurrentRegion)
+                sendWeather();
+            else
+                mwmp::Main::get().getNetworking()->getWorldstate()->sendWeather(
+                    Utils::refIdToString(regionID), weather, invalidWeatherID, invalidWeatherID, 0.f);
+        });
     }
     /*
         End of tes3mp addition

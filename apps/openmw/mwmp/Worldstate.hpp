@@ -25,8 +25,8 @@ namespace mwmp
 
         void resetCells(std::vector<ESM::Cell>* cells);
 
-        void sendClientGlobal(std::string varName, int value, mwmp::VARIABLE_TYPE variableType);
-        void sendClientGlobal(std::string varName, float value);
+        // isShared: the variable is about the world, according to the scripts that use it
+        void sendClientGlobal(const std::string& id, int variableType, double value, bool isShared);
         void sendMapExplored(int cellX, int cellY, const std::vector<char>& imageData);
         void sendWeather(std::string region, int currentWeather, int nextWeather, int queuedWeather, float transitionFactor);
 

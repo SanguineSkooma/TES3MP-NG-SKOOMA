@@ -31,6 +31,7 @@ std::string LuaSync::sGlobalState;
 std::string LuaSync::sAuthorityEvents;
 std::map<std::string, std::map<std::string, std::pair<mwmp::NetObjectId, std::string>>> LuaSync::sLocalStates;
 bool LuaSync::sDropCurrentEvent = false;
+std::map<std::string, LuaSync::SharedScript> LuaSync::sSharedScripts;
 std::vector<LuaSync::Record> LuaSync::sRecords;
 std::map<std::string, std::size_t> LuaSync::sRecordIndex;
 uint64_t LuaSync::sNextRecordBlock = 1;
@@ -196,6 +197,27 @@ void LuaSync::init(const std::string& dataDirectory)
         }
     }
 
+    // Global mwscripts that one client runs for everyone: their count, then for each its id, whether it runs, and
+    // its state
+    {
+        std::ifstream in(luaDirectory(dataDirectory) / "globalScripts.bin", std::ios::binary);
+        uint32_t count = 0;
+        if (in && in.read(reinterpret_cast<char*>(&count), sizeof(count)))
+        {
+            for (uint32_t i = 0; i < count; ++i)
+            {
+                std::string id;
+                uint8_t running = 0;
+                SharedScript script;
+                if (!readString(in, id) || !in.read(reinterpret_cast<char*>(&running), sizeof(running))
+                    || !readString(in, script.state))
+                    break;
+                script.running = running != 0;
+                sSharedScripts[id] = std::move(script);
+            }
+        }
+    }
+
     // Records created by Lua: the next id block, the record count, then each record
     {
         std::ifstream in(luaDirectory(dataDirectory) / "records.bin", std::ios::binary);
@@ -328,7 +350,27 @@ void LuaSync::onPlayerLoaded(Player& player)
     playerState.data = readFile(playerStatePath(player));
     messages.push_back(std::move(playerState));
 
-    send(std::move(messages), &player);
+    // The global mwscripts that run on one client for everyone. This player takes over the ones nobody runs
+    for (auto& [id, script] : sSharedScripts)
+    {
+        RakNet::RakNetGUID owner;
+        owner.g = script.owner;
+        if (script.running && (script.owner == 0 || !isLoaded(Players::getPlayer(owner))))
+            script.owner = player.guid.g;
+        messages.push_back(makeScriptState(id, script));
+    }
+
+    // The player's own global mwscripts; empty if there are none yet, so the client knows it may start them
+    LuaMessage playerScripts;
+    playerScripts.kind = LuaMessage::PLAYER_SCRIPTS;
+    playerScripts.data = readFile(playerScriptsPath(player));
+    messages.push_back(std::move(playerScripts));
+
+    for (std::size_t start = 0; start < messages.size(); start += sMessagesPerPacket)
+    {
+        const std::size_t end = std::min(messages.size(), start + sMessagesPerPacket);
+        send(std::vector<LuaMessage>(messages.begin() + start, messages.begin() + end), &player);
+    }
 
     for (const Cell* cell : *player.getCells())
         sendLocalStates(player, cell->getShortDescription());
@@ -405,6 +447,13 @@ std::filesystem::path LuaSync::clientGlobalStatePath(const Player& player)
     return path;
 }
 
+std::filesystem::path LuaSync::playerScriptsPath(const Player& player)
+{
+    std::filesystem::path path = playerStatePath(player);
+    path.replace_extension(".scripts.txt");
+    return path;
+}
+
 std::filesystem::path LuaSync::playerStatePath(const Player& player)
 {
     // Account names are player names, which CoreScripts also uses for its player files
@@ -424,6 +473,105 @@ void LuaSync::onPlayerDisconnect(Player& player)
         LOG_MESSAGE_SIMPLE(TimedLog::LOG_INFO, "Lua world authority %s disconnected", player.npc.mName.c_str());
         sHasAuthority = false;
         electAuthority(&player);
+    }
+
+    // The scripts this player ran for everyone go on with another one, or with the next player to arrive
+    Player* successor = nullptr;
+    for (auto& [guid, candidate] : *Players::getPlayers())
+    {
+        if (candidate != &player && isLoaded(candidate))
+        {
+            successor = candidate;
+            break;
+        }
+    }
+    for (auto& [id, script] : sSharedScripts)
+    {
+        if (script.owner != player.guid.g)
+            continue;
+        script.owner = successor != nullptr && script.running ? successor->guid.g : 0;
+        if (successor != nullptr)
+            broadcast({ makeScriptState(id, script) }, &player);
+    }
+    persistScripts();
+}
+
+LuaMessage LuaSync::makeScriptState(const std::string& id, const SharedScript& script)
+{
+    LuaMessage message;
+    message.kind = LuaMessage::SCRIPT_STATE;
+    message.name = id;
+    message.key = "state";
+    message.flags = script.running ? LuaMessage::FLAG_RUNNING : LuaMessage::FLAG_NONE;
+    if (script.owner != 0)
+    {
+        message.target.kind = mwmp::NetObjectId::PLAYER;
+        message.target.guid = script.owner;
+    }
+    message.data = script.state;
+    return message;
+}
+
+void LuaSync::processScriptState(Player& sender, const LuaMessage& message)
+{
+    const auto found = sSharedScripts.find(message.name);
+    Player* owner = nullptr;
+    if (found != sSharedScripts.end() && found->second.running)
+    {
+        RakNet::RakNetGUID guid;
+        guid.g = found->second.owner;
+        owner = Players::getPlayer(guid);
+        if (!isLoaded(owner))
+            owner = nullptr;
+    }
+
+    // Only the client that runs the script can stop it or change its variables
+    if (message.key != "state")
+    {
+        if (owner != nullptr && owner != &sender)
+            send({ message }, owner);
+        return;
+    }
+
+    // Two players started it at the same time: the first one runs it
+    if (owner != nullptr && owner != &sender)
+    {
+        send({ makeScriptState(found->first, found->second) }, &sender);
+        return;
+    }
+
+    SharedScript& script = sSharedScripts[message.name];
+    const bool wasRunning = script.running;
+    script.running = (message.flags & LuaMessage::FLAG_RUNNING) != 0;
+    script.owner = script.running ? sender.guid.g : 0;
+    script.state = message.data;
+    if (script.running != wasRunning)
+        LOG_MESSAGE_SIMPLE(TimedLog::LOG_INFO, "Global script %s %s by %s", message.name.c_str(),
+            script.running ? "started" : "stopped", sender.npc.mName.c_str());
+    broadcast({ makeScriptState(message.name, script) }, &sender);
+
+    // Its variables can change every second
+    static std::chrono::steady_clock::time_point lastSave;
+    if (script.running != wasRunning || std::chrono::steady_clock::now() - lastSave > std::chrono::seconds(10))
+    {
+        lastSave = std::chrono::steady_clock::now();
+        persistScripts();
+    }
+}
+
+void LuaSync::persistScripts()
+{
+    std::ofstream out(luaDirectory(sDataDirectory) / "globalScripts.bin", std::ios::binary | std::ios::trunc);
+    if (!out)
+        return;
+    const uint32_t count = static_cast<uint32_t>(sSharedScripts.size());
+    out.write(reinterpret_cast<const char*>(&count), sizeof(count));
+    for (const auto& [id, script] : sSharedScripts)
+    {
+        writeString(out, id);
+        const uint8_t running = script.running ? 1 : 0;
+        out.write(reinterpret_cast<const char*>(&running), sizeof(running));
+        writeString(out, script.state);
     }
 }
 
@@ -593,9 +741,11 @@ void LuaSync::processMessages(Player& sender, const mwmp::BaseWorldstate& worlds
             case LuaMessage::CLIENT_GLOBAL_STATE:
             case LuaMessage::PLAYER_STATE:
             case LuaMessage::PLAYER_NPC_DATA:
+            case LuaMessage::PLAYER_SCRIPTS:
             {
                 const std::filesystem::path path = message.kind == LuaMessage::PLAYER_STATE ? playerStatePath(sender)
                     : message.kind == LuaMessage::PLAYER_NPC_DATA                         ? npcDataPath(sender)
+                    : message.kind == LuaMessage::PLAYER_SCRIPTS                          ? playerScriptsPath(sender)
                                                                                            : clientGlobalStatePath(sender);
                 std::error_code ec;
                 std::filesystem::create_directories(path.parent_path(), ec);
@@ -603,6 +753,9 @@ void LuaSync::processMessages(Player& sender, const mwmp::BaseWorldstate& worlds
                 out.write(message.data.data(), static_cast<std::streamsize>(message.data.size()));
                 break;
             }
+            case LuaMessage::SCRIPT_STATE:
+                processScriptState(sender, message);
+                break;
             case LuaMessage::LOCAL_STATE:
             {
                 // Only the client that simulates the cell has the current state of its objects

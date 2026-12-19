@@ -1,4 +1,5 @@
 #include "LuaSync.hpp"
+#include "ScriptSync.hpp"
 #include "NpcMemory.hpp"
 
 #include <yaml-cpp/yaml.h>
@@ -570,6 +571,9 @@ void LuaSync::receive(const std::vector<LuaMessage>& messages)
     {
         if (message.kind == LuaMessage::RECORD)
             addSharedRecord(message);
+        // mwscripts run on this thread, with the packets that set their variables
+        else if (message.kind == LuaMessage::SCRIPT_STATE || message.kind == LuaMessage::PLAYER_SCRIPTS)
+            ScriptSync::get().receive(message);
         else
             queued.push_back(message);
     }

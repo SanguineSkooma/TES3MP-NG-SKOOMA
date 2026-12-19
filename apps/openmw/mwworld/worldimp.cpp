@@ -1887,11 +1887,13 @@ namespace MWWorld
     void World::changeWeather(const ESM::RefId& region, const unsigned int id)
     {
         mWeatherManager->changeWeather(region, id);
+        mWeatherManager->shareScriptedWeather(region); // tes3mp addition
     }
 
     void World::changeWeather(const ESM::RefId& region, const ESM::RefId& id)
     {
         mWeatherManager->changeWeather(region, id);
+        mWeatherManager->shareScriptedWeather(region); // tes3mp addition
     }
 
     void World::modRegion(const ESM::RefId& regionid, const std::vector<uint8_t>& chances)

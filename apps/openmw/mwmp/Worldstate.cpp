@@ -13,6 +13,7 @@
 #include "../mwworld/worldimp.hpp"
 
 #include "Worldstate.hpp"
+#include "ScriptSync.hpp"
 #include "Main.hpp"
 #include "Networking.hpp"
 #include "PlayerList.hpp"
@@ -416,6 +417,7 @@ void Worldstate::setClientGlobals()
             world->setGlobalInt(clientGlobal.id, clientGlobal.intValue);
         else if (clientGlobal.variableType == mwmp::VARIABLE_TYPE::FLOAT)
             world->setGlobalFloat(clientGlobal.id, clientGlobal.floatValue);
+        ScriptSync::get().globalReceived(clientGlobal.id);
     }
 
     LOG_APPEND(TimedLog::LOG_INFO, "- %s", debugMessage.c_str());
@@ -538,42 +540,19 @@ void Worldstate::resetCells(std::vector<ESM::Cell>* cells)
     }
 }
 
-void Worldstate::sendClientGlobal(std::string varName, int value, mwmp::VARIABLE_TYPE variableType)
+void Worldstate::sendClientGlobal(const std::string& id, int variableType, double value, bool isShared)
 {
-    clientGlobals.clear();
-
     mwmp::ClientVariable clientVariable;
-    clientVariable.id = varName;
-    clientVariable.variableType = variableType;
-    clientVariable.intValue = value;
+    clientVariable.id = id;
+    clientVariable.variableType = static_cast<char>(variableType);
+    clientVariable.intValue = variableType == mwmp::VARIABLE_TYPE::FLOAT ? 0 : static_cast<int>(value);
+    clientVariable.floatValue = static_cast<float>(value);
+    clientVariable.isShared = isShared;
 
-    std::string variableTypeAsString;
+    LOG_MESSAGE_SIMPLE(TimedLog::LOG_INFO, "Sending ID_CLIENT_SCRIPT_GLOBAL with %s%s: %g", id.c_str(),
+        isShared ? " (shared)" : "", value);
 
-    if (variableType == mwmp::VARIABLE_TYPE::SHORT)
-        variableTypeAsString = "short";
-    else if (variableType == mwmp::VARIABLE_TYPE::LONG)
-        variableTypeAsString = "long";
-
-    LOG_MESSAGE_SIMPLE(TimedLog::LOG_INFO, "Sending ID_CLIENT_SCRIPT_GLOBAL with name %s, type %s, value %i",
-        varName.c_str(), variableTypeAsString.c_str(), value);
-
-    clientGlobals.push_back(clientVariable);
-
-    getNetworking()->getWorldstatePacket(ID_CLIENT_SCRIPT_GLOBAL)->setWorldstate(this);
-    getNetworking()->getWorldstatePacket(ID_CLIENT_SCRIPT_GLOBAL)->Send();
-}
-
-void Worldstate::sendClientGlobal(std::string varName, float value)
-{
     clientGlobals.clear();
-
-    mwmp::ClientVariable clientVariable;
-    clientVariable.id = varName;
-    clientVariable.variableType = mwmp::VARIABLE_TYPE::FLOAT;
-    clientVariable.floatValue = value;
-
-    LOG_MESSAGE_SIMPLE(TimedLog::LOG_INFO, "Sending ID_CLIENT_SCRIPT_GLOBAL with name %s, type float, value %f", varName.c_str(), value);
-
     clientGlobals.push_back(clientVariable);
 
     getNetworking()->getWorldstatePacket(ID_CLIENT_SCRIPT_GLOBAL)->setWorldstate(this);

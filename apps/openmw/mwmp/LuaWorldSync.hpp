@@ -87,9 +87,10 @@ namespace mwmp
         void globalVariable(std::string_view globalId);
 
         // Objects placed by Lua scripts on this client get their mpNum from the server's reply to their placement:
-        // the object that was already placed is returned, instead of creating a second one
-        MWWorld::Ptr claimPlacement(
-            const std::string& refId, const MWWorld::CellStore* cellStore, const ESM::Position& position);
+        // the object that was already placed is returned, instead of creating a second one. When the placed object
+        // was picked up or removed before the answer arrived, gone is set: the caller deletes the server's copy
+        MWWorld::Ptr claimPlacement(const std::string& refId, const MWWorld::CellStore* cellStore,
+            const ESM::Position& position, bool* gone = nullptr);
     }
 }
 

@@ -88,6 +88,7 @@
 #include "../mwmp/ObjectList.hpp"
 #include "../mwmp/PlayerList.hpp"
 #include "../mwmp/ScriptController.hpp"
+#include "../mwmp/ScriptSync.hpp"
 /*
     End of tes3mp addition
 */
@@ -210,6 +211,10 @@ namespace MWScript
                     return;
                 }
 
+                // tes3mp addition: another player's client runs it for everyone already
+                if (!mwmp::ScriptSync::get().scriptStarting(name))
+                    return;
+
                 MWBase::Environment::get().getScriptManager()->getGlobalScripts().addScript(name, target);
             }
         };
@@ -240,6 +245,7 @@ namespace MWScript
                     return;
                 }
 
+                mwmp::ScriptSync::get().scriptStopping(name); // tes3mp addition
                 MWBase::Environment::get().getScriptManager()->getGlobalScripts().removeScript(name);
             }
         };
@@ -264,17 +270,15 @@ namespace MWScript
                     Start of tes3mp change (major)
 
                     Send an ID_OBJECT_STATE packet whenever an object should be enabled, as long as the player is
-                    logged in on the server and - if triggered from a clientside script - our last packet regarding its
-                    state did not already attempt to enable it (to prevent packet spam). Disable unilateral state
+                    logged in on the server and - if triggered from a clientside script - ScriptSync says to ask for
+                    it now (to prevent packet spam, and scripts of two players undoing each other). Disable unilateral state
                     changes on this client and expect the server's reply to our packet to do it instead
                 */
                 if (ScriptController::isSending() && ptr.isInCell())
                 {
-                    const unsigned short packetOrigin = ScriptController::getPacketOrigin(runtime);
-                    if (packetOrigin == mwmp::CLIENT_CONSOLE || packetOrigin == mwmp::CLIENT_DIALOGUE
-                        || ptr.getRefData().getLastCommunicatedState() != MWWorld::RefData::StateCommunication::Enabled)
+                    if (mwmp::ScriptSync::get().requestsState(ptr, true, ScriptController::getPacketOrigin(runtime),
+                            runtime.getContext().getCurrentScriptName()))
                     {
-                        ptr.getRefData().setLastCommunicatedState(MWWorld::RefData::StateCommunication::Enabled);
                         mwmp::ObjectList* objectList = ScriptController::prepareObjectList(runtime);
                         objectList->addObjectState(ptr, true);
                         objectList->sendObjectState();
@@ -319,17 +323,15 @@ namespace MWScript
                     Start of tes3mp change (major)
 
                     Send an ID_OBJECT_STATE packet whenever an object should be disabled, as long as the player is
-                    logged in on the server and - if triggered from a clientside script - our last packet regarding its
-                    state did not already attempt to disable it (to prevent packet spam). Disable unilateral state
+                    logged in on the server and - if triggered from a clientside script - ScriptSync says to ask for
+                    it now (to prevent packet spam, and scripts of two players undoing each other). Disable unilateral state
                     changes on this client and expect the server's reply to our packet to do it instead
                 */
                 if (ScriptController::isSending() && ptr.isInCell())
                 {
-                    const unsigned short packetOrigin = ScriptController::getPacketOrigin(runtime);
-                    if (packetOrigin == mwmp::CLIENT_CONSOLE || packetOrigin == mwmp::CLIENT_DIALOGUE
-                        || ptr.getRefData().getLastCommunicatedState() != MWWorld::RefData::StateCommunication::Disabled)
+                    if (mwmp::ScriptSync::get().requestsState(ptr, false, ScriptController::getPacketOrigin(runtime),
+                            runtime.getContext().getCurrentScriptName()))
                     {
-                        ptr.getRefData().setLastCommunicatedState(MWWorld::RefData::StateCommunication::Disabled);
                         mwmp::ObjectList* objectList = ScriptController::prepareObjectList(runtime);
                         objectList->addObjectState(ptr, false);
                         objectList->sendObjectState();
@@ -470,7 +472,9 @@ namespace MWScript
                     // An unlocked object keeps its old level as a negative number: a bare Lock locks it again at
                     // that level, which is a change too
                     const int mpLevel = std::abs(lockLevel);
-                    if (!ptr.getCellRef().isLocked() || ptr.getCellRef().getLockLevel() != mpLevel)
+                    if ((!ptr.getCellRef().isLocked() || ptr.getCellRef().getLockLevel() != mpLevel)
+                        && mwmp::ScriptSync::get().requestsLock(ptr, mpLevel,
+                            ScriptController::getPacketOrigin(runtime), runtime.getContext().getCurrentScriptName()))
                     {
                         mwmp::ObjectList* objectList = ScriptController::prepareObjectList(runtime);
                         objectList->addObjectLock(ptr, mpLevel);
@@ -509,7 +513,11 @@ namespace MWScript
                 */
                 if (ScriptController::isSending())
                 {
-                    if (ptr.getCellRef().getLockLevel() > 0)
+                    // isLocked, not the lock level: an unlocked object keeps its old level, negated by each unlock,
+                    // so the level alone flips sign whenever two players' unlocks cross and the script sends again
+                    if (ptr.getCellRef().isLocked()
+                        && mwmp::ScriptSync::get().requestsLock(ptr, 0, ScriptController::getPacketOrigin(runtime),
+                            runtime.getContext().getCurrentScriptName()))
                     {
                         mwmp::ObjectList* objectList = ScriptController::prepareObjectList(runtime);
                         objectList->addObjectLock(ptr, 0);
