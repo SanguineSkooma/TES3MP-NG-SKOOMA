@@ -126,7 +126,13 @@ void LuaWorldSync::flush()
 
         // Placements the server never answered, for example because it rejected them
         const auto now = std::chrono::steady_clock::now();
-        std::erase_if(sPending, [&](const PendingPlacement& p) { return now - p.mTime > std::chrono::seconds(30); });
+        std::erase_if(sPending, [&](const PendingPlacement& p) {
+            if (now - p.mTime <= std::chrono::seconds(30))
+                return false;
+            LOG_MESSAGE_SIMPLE(TimedLog::LOG_WARN, "The server never confirmed the placement of %s in %s: other "
+                "players may not see it", p.mRefId.c_str(), p.mCell.c_str());
+            return true;
+        });
     }
     for (const auto& fn : posted)
     {
@@ -194,6 +200,9 @@ void LuaWorldSync::objectPlaced(const MWWorld::Ptr& ptr)
             ptr.getRefData().getPosition(), std::chrono::steady_clock::now() });
     }
 
+    LOG_MESSAGE_SIMPLE(TimedLog::LOG_INFO, "Placing %s (count %i) in %s for the other players", refId.c_str(),
+        ptr.getCellRef().getCount(), ptr.getCell()->getCell()->getEsm3().getShortDescription().c_str());
+
     ObjectList* objectList = prepare(ptr);
     if (ptr.getClass().isActor())
     {
@@ -260,6 +269,10 @@ void LuaWorldSync::objectMoved(const Location& from, const MWWorld::Ptr& to)
         objectPlaced(to);
         return;
     }
+
+    // Placed moments ago: the server's answer has to give it its mpNum first
+    if (markPendingMoved(to))
+        return;
 
     // Other objects keep their identity within a cell, and are removed and placed again when they change cells
     if (inMultiplayerCell(to) && CellController::isSameCell(from.mCell, to.getCell()->getCell()->getEsm3()))

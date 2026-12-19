@@ -161,6 +161,7 @@ namespace OMW
 
         bool mSkipMenu;
         bool mUseSound;
+        float mMpFrameSeconds = 0.f; // tes3mp addition: for the long frame warning
         bool mCompileAll;
         bool mCompileAllDialogue;
         int mWarningsMode;

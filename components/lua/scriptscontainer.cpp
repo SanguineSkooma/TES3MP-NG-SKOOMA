@@ -85,6 +85,12 @@ namespace LuaUtil
         });
     }
 
+    void SlowScriptWarning::report(float seconds) const
+    {
+        Log(Debug::Warning) << "Slow script: " << mScriptId.mContainer->getScriptPath(mScriptId.mIndex) << " " << mWhat
+                            << " for " << seconds << " s";
+    }
+
     bool ScriptsContainer::addScript(
         LuaView& view, int scriptId, std::optional<sol::function>& onInit, std::optional<sol::function>& onLoad)
     {
@@ -120,7 +126,10 @@ namespace LuaUtil
 
         try
         {
-            sol::object scriptOutput = mLua.runInNewSandbox(path, debugName, mAPI, script.mHiddenData);
+            sol::object scriptOutput = [&]() -> sol::object {
+                const SlowScriptWarning slowScriptWarning({ this, scriptId }, "loaded"); // tes3mp addition
+                return mLua.runInNewSandbox(path, debugName, mAPI, script.mHiddenData);
+            }();
             if (scriptOutput == sol::nil)
                 return true;
             sol::object engineHandlers = sol::nil, eventHandlers = sol::nil;

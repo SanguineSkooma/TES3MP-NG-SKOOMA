@@ -119,6 +119,7 @@ namespace mwmp
         bool mHasConfig = false;
         bool mIsAuthority = false;
         bool mStartedGlobalScripts = false;
+        int mStartFrames = 0; // frames since the policy arrived, see updateLua
         Mode mDefaultMode = Mode::Client;
         std::vector<std::pair<std::string, Mode>> mPatterns;
         std::vector<std::string> mAuthorityPatterns;

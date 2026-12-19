@@ -460,6 +460,18 @@ MWWorld::ContainerStoreIterator MWWorld::ContainerStore::add(
     pos.pos[2] = 0;
     item.getCellRef().setPosition(pos);
 
+    /*
+        Start of tes3mp addition
+
+        An mpNum is the identity of an object in the world. The item isn't that object any more: the other players
+        deleted it. Keeping the number made its next drop look like a move of an object nobody else had
+    */
+    if (item.getCellRef().getMpNum() != 0)
+        item.getCellRef().setMpNum(0);
+    /*
+        End of tes3mp addition
+    */
+
     // We do not need to store owners for items in container stores - we do not use it anyway.
     item.getCellRef().setOwner(ESM::RefId());
     item.getCellRef().resetGlobalVariable();

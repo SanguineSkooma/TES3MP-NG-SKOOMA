@@ -3,6 +3,7 @@
 #include <cerrno>
 #include <chrono>
 #include <future>
+#include <sstream>
 #include <system_error>
 
 #include <osgDB/ReaderWriter>
@@ -230,6 +231,36 @@ bool OMW::Engine::frame(unsigned frameNumber, float frametime)
 
     mEnvironment.setFrameDuration(frametime);
 
+    /*
+        Start of tes3mp addition
+
+        Log frames long enough to feel like a hang, with the parts that took the time. What isn't in a part is
+        mostly rendering: loading models and textures, and compiling shaders
+    */
+    {
+        static auto lastFrame = std::chrono::steady_clock::now();
+        const auto now = std::chrono::steady_clock::now();
+        const float taken = std::chrono::duration<float>(now - lastFrame).count();
+        lastFrame = now;
+        if (taken > 0.5f)
+        {
+            std::ostringstream parts;
+            std::size_t index = 0;
+            forEachUserStatsValue([&](const UserStats& part) {
+                const float seconds = sSeconds[index++].load(std::memory_order_relaxed);
+                if (seconds > 0.05f)
+                    parts << ", " << part.mLabel << " " << seconds << " s";
+            });
+            parts << ", multiplayer " << mMpFrameSeconds << " s";
+            Log(Debug::Warning) << "Long frame: " << taken << " s" << parts.str();
+        }
+        for (auto& seconds : sSeconds)
+            seconds.store(0.f, std::memory_order_relaxed);
+    }
+    /*
+        End of tes3mp addition
+    */
+
     try
     {
         // update input
@@ -278,7 +309,9 @@ bool OMW::Engine::frame(unsigned frameNumber, float frametime)
 
             Update multiplayer processing for the current frame
         */
+        const auto mpFrameStart = std::chrono::steady_clock::now();
         mwmp::Main::frame(frametime);
+        mMpFrameSeconds = std::chrono::duration<float>(std::chrono::steady_clock::now() - mpFrameStart).count();
         /*
             End of tes3mp addition
         */

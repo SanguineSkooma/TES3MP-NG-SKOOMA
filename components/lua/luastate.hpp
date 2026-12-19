@@ -1,6 +1,7 @@
 #ifndef COMPONENTS_LUA_LUASTATE_H
 #define COMPONENTS_LUA_LUASTATE_H
 
+#include <chrono>
 #include <filesystem>
 #include <map>
 #include <typeinfo>
@@ -251,10 +252,39 @@ namespace LuaUtil
         }
     }
 
+    // tes3mp addition: names the script in the log when one call to it, or loading it, takes long enough to see as a
+    // hang. Nested calls are each reported, the innermost first
+    class SlowScriptWarning
+    {
+    public:
+        SlowScriptWarning(ScriptId scriptId, const char* what)
+            : mScriptId(scriptId)
+            , mWhat(what)
+            , mStart(std::chrono::steady_clock::now())
+        {
+        }
+        SlowScriptWarning(const SlowScriptWarning&) = delete;
+        SlowScriptWarning& operator=(const SlowScriptWarning&) = delete;
+        ~SlowScriptWarning()
+        {
+            const auto taken = std::chrono::steady_clock::now() - mStart;
+            if (taken > std::chrono::milliseconds(150) && mScriptId.mContainer != nullptr)
+                report(std::chrono::duration<float>(taken).count());
+        }
+
+    private:
+        void report(float seconds) const;
+
+        ScriptId mScriptId;
+        const char* mWhat;
+        std::chrono::steady_clock::time_point mStart;
+    };
+
     // Lua must be initialized through LuaUtil::LuaState, otherwise this function will segfault.
     template <typename... Args>
     sol::protected_function_result call(ScriptId scriptId, const sol::protected_function& fn, Args&&... args)
     {
+        const SlowScriptWarning slowScriptWarning(scriptId, "ran"); // tes3mp addition
         LuaState* luaState = nullptr;
         if (LuaState::sProfilerEnabled && scriptId.mContainer)
         {

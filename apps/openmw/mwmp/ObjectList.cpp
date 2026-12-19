@@ -603,7 +603,9 @@ void ObjectList::spawnObjects(MWWorld::CellStore* cellStore)
                         const ESM::Static* fx = MWBase::Environment::get().getWorld()->getStore().get<ESM::Static>()
                             .search(ESM::RefId::stringRefId("VFX_Summon_Start"));
                         if (fx)
-                            anim->addEffect(fx->mModel, std::string_view{}, false);
+                            anim->addEffect(
+                                Misc::ResourceHelpers::correctMeshPath(VFS::Path::Normalized(fx->mModel)).value(),
+                                std::string_view{}, false);
                     }
 
                     // Actors are identified by RefNum in OpenMW 0.49+, and summon effects keep their creature's
@@ -1365,6 +1367,9 @@ void ObjectList::addObjectPlace(const MWWorld::Ptr& ptr, bool droppedByPlayer)
     baseObject.enchantmentCharge = ptr.getCellRef().getEnchantmentCharge();
     baseObject.soul = ptr.getCellRef().getSoul().serializeText();
     baseObject.droppedByPlayer = droppedByPlayer;
+    // A new object: the server gives it its mpNum, whatever the item was before it was picked up
+    baseObject.refNum = 0;
+    baseObject.mpNum = 0;
     baseObject.hasContainer = ptr.getClass().hasContainerStore(ptr);
 
     // Make sure we send the RefData position instead of the CellRef one, because that's what

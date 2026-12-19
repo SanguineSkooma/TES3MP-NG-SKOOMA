@@ -10,12 +10,14 @@
 #include <components/openmw-mp/TimedLog.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <sstream>
 
 #include <components/esm3/esmreader.hpp>
 
 #include "../mwbase/environment.hpp"
 #include "../mwworld/esmstore.hpp"
+#include "../mwbase/windowmanager.hpp"
 #include "../mwbase/world.hpp"
 #include "../mwlua/luamanagerimp.hpp"
 #include "../mwworld/cellstore.hpp"
@@ -25,6 +27,7 @@
 #include "CellController.hpp"
 #include "DedicatedPlayer.hpp"
 #include "LocalPlayer.hpp"
+#include "LuaWorldSync.hpp"
 #include "Main.hpp"
 #include "Networking.hpp"
 #include "PlayerList.hpp"
@@ -103,6 +106,7 @@ void LuaSync::clear()
     mHasConfig = false;
     mIsAuthority = false;
     mStartedGlobalScripts = false;
+    mStartFrames = 0;
     mPatterns.clear();
     mAuthorityPatterns.clear();
     mServerEventPatterns.clear();
@@ -856,6 +860,23 @@ void LuaSync::updateLua(float dt)
         }
     }
 
+    // Starting every mod's scripts takes seconds with a large mod list: say so first, and give the message time to
+    // be drawn. It stays for the frame after the start, where mods do the work they left for their first update
+    constexpr int startFrame = 4;
+    constexpr int startedFrame = startFrame + 3;
+    if (mStartFrames <= startedFrame)
+    {
+        if (mStartFrames == 0)
+            LuaWorldSync::post([] {
+                MWBase::Environment::get().getWindowManager()->staticMessageBox(
+                    "Starting the server's mods. The game stops responding for a few seconds.");
+            });
+        else if (mStartFrames == startedFrame)
+            LuaWorldSync::post([] { MWBase::Environment::get().getWindowManager()->removeStaticMessageBox(); });
+        if (mStartFrames++ < startFrame)
+            return;
+    }
+
     // Start global scripts once the policy is known, and restart them when this client gains or loses authority
     if (!mStartedGlobalScripts || wasAuthority != mIsAuthority)
     {
@@ -867,7 +888,10 @@ void LuaSync::updateLua(float dt)
         // The server's storage snapshot came with the policy; this player's own settings fill its gaps
         if (!mStartedGlobalScripts)
             lua->mpRestoreLocalSettings();
+        const auto start = std::chrono::steady_clock::now();
         const bool newWorld = lua->mpStartGlobalScripts(mIsAuthority, state, clientState);
+        LOG_MESSAGE_SIMPLE(TimedLog::LOG_INFO, "Starting the mods' Lua scripts took %.2f s",
+            std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count());
         mHasPendingClientGlobalState = false;
         mPendingClientGlobalState.clear();
         mStartedGlobalScripts = true;

@@ -4,6 +4,8 @@
 #include <osg/Stats>
 #include <osg/Timer>
 
+#include <array>
+#include <atomic>
 #include <cstddef>
 #include <string>
 
@@ -111,6 +113,9 @@ namespace OMW
         ForEachUserStatsValue<static_cast<UserStatsType>(0)>::apply(std::forward<F>(f));
     }
 
+    // tes3mp addition: how long each part of the last frame took, also written by the Lua and physics threads
+    inline std::array<std::atomic<float>, static_cast<std::size_t>(UserStatsType::Number)> sSeconds{};
+
     template <UserStatsType type>
     class ScopedProfile
     {
@@ -130,6 +135,10 @@ namespace OMW
 
         ~ScopedProfile()
         {
+            // tes3mp addition: for the long frame warning, which works without the profiler
+            sSeconds[static_cast<std::size_t>(type)].store(
+                static_cast<float>(mTimer.delta_s(mScopeStart, mTimer.tick())), std::memory_order_relaxed);
+
             if (!mStats.collectStats("engine"))
                 return;
 

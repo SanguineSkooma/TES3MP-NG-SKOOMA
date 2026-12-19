@@ -151,7 +151,7 @@ namespace MWLua
         }
 
         void teleportNotPlayer(const MWWorld::Ptr& ptr, MWWorld::CellStore* destCell, const osg::Vec3f& pos,
-            const osg::Vec3f& rot, bool placeOnGround)
+            const osg::Vec3f& rot, bool placeOnGround, bool mpFromInventory = false)
         {
             MWBase::World* world = MWBase::Environment::get().getWorld();
             MWWorld::WorldModel* wm = MWBase::Environment::get().getWorldModel();
@@ -163,7 +163,11 @@ namespace MWLua
                 stats.setTeleported(true);
             }
             const MWWorld::CellStore* srcCell = ptr.getCell();
-            const mwmp::LuaWorldSync::Location mpFrom = mwmp::LuaWorldSync::capture(ptr); // tes3mp addition
+            // tes3mp addition: an item from an inventory is a new object to the other players. It was moved to the cell
+            // just before this and may still have the RefNum of the object it was picked up as
+            mwmp::LuaWorldSync::Location mpFrom;
+            if (!mpFromInventory)
+                mpFrom = mwmp::LuaWorldSync::capture(ptr);
             MWWorld::Ptr newPtr;
             if (srcCell == &wm->getDraftCell())
             {
@@ -563,6 +567,7 @@ namespace MWLua
                     const MWWorld::Ptr& ptr = object.ptr();
                     MWWorld::Ptr splitted = ptr.getClass().copyToCell(ptr, *cell, count);
                     splitted.getRefData().disable();
+                    splitted.getCellRef().setMpNum(0); // tes3mp addition: the original keeps its identity
 
                     std::optional<DelayedRemovalFn> delayedRemovalFn = removeFn(ptr, count);
                     if (delayedRemovalFn.has_value())
@@ -641,7 +646,8 @@ namespace MWLua
                                 MWWorld::Ptr newPtr = oldPtr.getClass().moveToCell(oldPtr, *cell);
                                 oldPtr.getCellRef().setCount(0);
                                 newPtr.getRefData().disable();
-                                teleportNotPlayer(newPtr, cell, pos, rot, placeOnGround);
+                                newPtr.getCellRef().setMpNum(0); // tes3mp addition
+                                teleportNotPlayer(newPtr, cell, pos, rot, placeOnGround, true);
                                 delayedRemovalFn(oldPtr);
                             },
                             "TeleportFromContainerAction");

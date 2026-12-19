@@ -1,6 +1,7 @@
 #include <components/openmw-mp/TimedLog.hpp>
 #include <components/openmw-mp/Utils.hpp>
 
+#include <components/misc/resourcehelpers.hpp>
 #include <components/misc/rng.hpp>
 #include <components/esm3/loadlevlist.hpp>
 
@@ -744,7 +745,9 @@ void MechanicsHelper::createSpellGfx(const MWWorld::Ptr& targetPtr, const std::v
         MWRender::Animation* anim = MWBase::Environment::get().getWorld()->getAnimation(targetPtr);
         if (anim && !castStatic->mModel.empty())
         {
-            anim->addEffect(castStatic->mModel, magicEffect->mId.serializeText(), loop, "", magicEffect->mParticle);
+            // Records hold paths relative to meshes/; without it, every hit effect was the missing model marker
+            anim->addEffect(
+                Misc::ResourceHelpers::correctMeshPath(VFS::Path::Normalized(castStatic->mModel)).value(), magicEffect->mId.serializeText(), loop, "", magicEffect->mParticle);
         }
     }
 }

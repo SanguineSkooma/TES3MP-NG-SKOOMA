@@ -173,6 +173,7 @@ void DedicatedActor::setEquipment()
         return;
 
     MWWorld::InventoryStore& invStore = ptr.getClass().getInventoryStore(ptr);
+    const bool isDead = ptr.getClass().getCreatureStats(ptr).isDead();
 
     for (int slot = 0; slot < MWWorld::InventoryStore::Slots; ++slot)
     {
@@ -203,6 +204,14 @@ void DedicatedActor::setEquipment()
 
         if (!hasItem(packetRefId, packetCharge))
         {
+            // A corpse's items are container contents. The authority's equipment can be older than what was looted
+            // here: adding the item back let players loot it again
+            if (isDead)
+            {
+                LOG_MESSAGE_SIMPLE(TimedLog::LOG_INFO, "Not giving %s back to the dead actor %s: it was looted",
+                    packetRefId.c_str(), ptr.getCellRef().getRefId().serializeText().c_str());
+                continue;
+            }
             ptr.getClass().getContainerStore(ptr).add(Utils::toRefId(packetRefId), count, false);
         }
 
