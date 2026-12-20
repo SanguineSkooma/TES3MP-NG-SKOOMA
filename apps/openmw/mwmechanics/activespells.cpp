@@ -46,6 +46,7 @@
 #include "../mwmp/CellController.hpp"
 #include "../mwmp/MechanicsHelper.hpp"
 #include "../mwmp/ObjectList.hpp"
+#include "../mwmp/SpellSync.hpp"
 /*
     End of tes3mp addition
 */
@@ -312,12 +313,10 @@ namespace MWMechanics
         }
 
         UpdateContext context(duration > 0.f);
+        // tes3mp change: remember what became of the spells, for the packets below
+        std::vector<std::pair<ESM::RefId, ActiveSpellParams>> mpAdded;
         for (const auto& spell : mQueue)
-        {
-            addToSpells(ptr, spell, context);
-            // tes3mp addition: whenever a local player or actor gains an active spell, send a packet about it
-            mpOnSpellAdded(ptr, spell);
-        }
+            mpAdded.emplace_back(addToSpells(ptr, spell, context), spell);
         mQueue.clear();
 
         if (!creatureStats.isDead())
@@ -380,6 +379,11 @@ namespace MWMechanics
         {
             updateActiveSpell(ptr, duration, spellIt, context);
         }
+
+        // tes3mp addition: whenever a local player or actor gains an active spell, send a packet about it. By now it
+        // has been decided what was reflected, absorbed or resisted
+        for (const auto& [activeSpellId, spell] : mpAdded)
+            mpOnSpellAdded(ptr, spell, activeSpellId);
 
         if (Settings::game().mClassicCalmSpellsBehavior)
         {
@@ -450,16 +454,20 @@ namespace MWMechanics
         }
         if (reflected)
         {
-            const ESM::Static* reflectStatic = MWBase::Environment::get().getESMStore()->get<ESM::Static>().find(
-                ESM::RefId::stringRefId("VFX_Reflect"));
-            MWRender::Animation* animation = MWBase::Environment::get().getWorld()->getAnimation(ptr);
-            if (animation && !reflectStatic->mModel.empty())
-            {
-                const VFS::Path::Normalized reflectStaticModel
-                    = Misc::ResourceHelpers::correctMeshPath(VFS::Path::Normalized(reflectStatic->mModel));
-                animation->addEffect(reflectStaticModel, ESM::MagicEffect::Reflect.getValue(), false);
-            }
-            caster.getClass().getCreatureStats(caster).getActiveSpells().addSpell(*reflected);
+            /*
+                Start of tes3mp change (major)
+
+                If another client simulates the caster, the reflected spell is applied there, and comes back from it
+                like any other spell
+            */
+            mwmp::SpellSync::playReflectEffect(ptr);
+            if (MechanicsHelper::isNetworkDriven(caster))
+                mwmp::SpellSync::sendReflected(ptr, caster, reflected->toEsm());
+            else
+                caster.getClass().getCreatureStats(caster).getActiveSpells().addSpell(*reflected);
+            /*
+                End of tes3mp change (major)
+            */
         }
         if (removedSpell)
             return true;
@@ -498,18 +506,22 @@ namespace MWMechanics
         return false;
     }
 
-    bool ActiveSpells::initParams(const MWWorld::Ptr& ptr, const ActiveSpellParams& params, UpdateContext& context)
+    bool ActiveSpells::initParams(
+        const MWWorld::Ptr& ptr, const ActiveSpellParams& params, UpdateContext& context, ESM::RefId* activeSpellId)
     {
         mSpells.emplace_back(params).setActiveSpellId(MWBase::Environment::get().getESMStore()->generateId());
         auto it = mSpells.end();
         --it;
+        if (activeSpellId != nullptr)
+            *activeSpellId = it->getActiveSpellId();
         // We instantly apply the effect with a duration of 0 so continuous effects can be purged before truly applying
         if (context.mUpdate && updateActiveSpell(ptr, 0.f, it, context))
             return false;
         return true;
     }
 
-    void ActiveSpells::addToSpells(const MWWorld::Ptr& ptr, const ActiveSpellParams& spell, UpdateContext& context)
+    ESM::RefId ActiveSpells::addToSpells(
+        const MWWorld::Ptr& ptr, const ActiveSpellParams& spell, UpdateContext& context)
     {
         if (!spell.hasFlag(ESM::ActiveSpells::Flag_Stackable))
         {
@@ -520,14 +532,16 @@ namespace MWMechanics
             if (found != mSpells.end())
             {
                 if (!spell.hasFlag(ESM::ActiveSpells::Flag_Temporary))
-                    return;
+                    return {};
                 if (merge(found->mEffects, spell.mEffects))
-                    return;
+                    return found->getActiveSpellId();
                 for (auto& effect : found->mEffects)
                     effect.mTimeLeft = 0.f;
             }
         }
-        initParams(ptr, spell, context);
+        ESM::RefId activeSpellId;
+        initParams(ptr, spell, context, &activeSpellId);
+        return activeSpellId;
     }
 
     ActiveSpells::ActiveSpells()
@@ -601,13 +615,27 @@ namespace MWMechanics
         esmParams.mWorsenings = -1;
         esmParams.mNextWorsening = ESM::TimeStamp();
 
-        // The effects were already resolved where the spell was cast; don't reapply them as new
+        mwmp::SpellSync::dropUnknownEffects(esmParams.mEffects, sourceSpellId);
+        if (esmParams.mEffects.empty())
+            return;
+
+        // What the spell does was already decided where its target is simulated, so it isn't decided again here
         for (ESM::ActiveEffect& effect : esmParams.mEffects)
-            effect.mFlags &= ~ESM::ActiveEffect::Flag_Applied;
+        {
+            effect.mFlags &= ~(ESM::ActiveEffect::Flag_Applied | ESM::ActiveEffect::Flag_Remove
+                | ESM::ActiveEffect::Flag_Invalid);
+            effect.mFlags |= ESM::ActiveEffect::Flag_Ignore_Reflect | ESM::ActiveEffect::Flag_Ignore_SpellAbsorption
+                | ESM::ActiveEffect::Flag_Ignore_Resistances;
+        }
 
         mMpNetworkSpells.insert(esmParams.mActiveSpellId);
 
         mQueue.emplace_back(ActiveSpellParams(esmParams));
+    }
+
+    void ActiveSpells::addReflectedMultiplayerSpell(const ESM::ActiveSpells::ActiveSpellParams& params)
+    {
+        mQueue.emplace_back(ActiveSpellParams(params));
     }
 
     bool ActiveSpells::removeMultiplayerSpell(const MWWorld::Ptr& ptr, const ESM::RefId& sourceSpellId)
@@ -635,11 +663,39 @@ namespace MWMechanics
         return spell.hasFlag(ESM::ActiveSpells::Flag_Temporary) && !spell.getSourceSpellId().empty();
     }
 
-    void ActiveSpells::mpOnSpellAdded(const MWWorld::Ptr& ptr, const ActiveSpellParams& spell)
+    void ActiveSpells::mpOnSpellAdded(
+        const MWWorld::Ptr& ptr, const ActiveSpellParams& queued, const ESM::RefId& activeSpellId)
     {
-        if (!mwmp::Main::isInitialized() || !mpIsSyncedSpell(spell)
-            || mMpNetworkSpells.count(spell.getActiveSpellId()) != 0)
+        if (mMpNetworkSpells.erase(queued.getActiveSpellId()) != 0 || !mwmp::Main::isInitialized()
+            || !mpIsSyncedSpell(queued))
             return;
+
+        ActiveSpellParams spell = queued;
+        const auto found = std::find_if(mSpells.begin(), mSpells.end(),
+            [&](const ActiveSpellParams& params) { return params.getActiveSpellId() == activeSpellId; });
+        if (found != mSpells.end())
+        {
+            // Effects that were reflected, absorbed or fully resisted are gone
+            spell.mEffects.clear();
+            for (const ESM::ActiveEffect& before : queued.mEffects)
+            {
+                const auto effect = std::find_if(
+                    found->mEffects.begin(), found->mEffects.end(), [&](const ESM::ActiveEffect& candidate) {
+                        return candidate.mEffectIndex == before.mEffectIndex && candidate.mEffectId == before.mEffectId;
+                    });
+                if (effect == found->mEffects.end())
+                    continue;
+                spell.mEffects.push_back(*effect);
+                spell.mEffects.back().mTimeLeft = before.mTimeLeft;
+            }
+            if (spell.mEffects.empty())
+            {
+                // Nobody needs to hear of its end either
+                if (found->mEffects.empty())
+                    mMpNetworkSpells.insert(activeSpellId);
+                return;
+            }
+        }
 
         const std::string id = spell.getSourceSpellId().serializeText();
         const bool stacking = spell.hasFlag(ESM::ActiveSpells::Flag_Stackable);

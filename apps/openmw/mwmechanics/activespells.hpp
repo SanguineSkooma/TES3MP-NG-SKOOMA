@@ -124,7 +124,8 @@ namespace MWMechanics
         std::queue<Predicate> mPurges;
         bool mIterating;
 
-        void addToSpells(const MWWorld::Ptr& ptr, const ActiveSpellParams& spell, UpdateContext& context);
+        /// tes3mp change: returns the id of the active spell that this one became or was merged into, if any
+        ESM::RefId addToSpells(const MWWorld::Ptr& ptr, const ActiveSpellParams& spell, UpdateContext& context);
 
         bool applyPurges(const MWWorld::Ptr& ptr, std::list<ActiveSpellParams>::iterator* currentSpell = nullptr,
             std::vector<ActiveEffect>::iterator* currentEffect = nullptr);
@@ -132,7 +133,8 @@ namespace MWMechanics
         bool updateActiveSpell(
             const MWWorld::Ptr& ptr, float duration, Collection::iterator& spellIt, UpdateContext& context);
 
-        bool initParams(const MWWorld::Ptr& ptr, const ActiveSpellParams& params, UpdateContext& context);
+        bool initParams(const MWWorld::Ptr& ptr, const ActiveSpellParams& params, UpdateContext& context,
+            ESM::RefId* activeSpellId = nullptr);
 
     public:
         ActiveSpells();
@@ -156,12 +158,17 @@ namespace MWMechanics
         void addMultiplayerSpell(const ESM::RefId& sourceSpellId, bool isStackingSpell,
             const std::vector<ESM::ActiveEffect>& effects, const std::string& displayName, ESM::RefNum caster);
 
+        // A spell of the actor these spells belong to, reflected by a target that another client simulates
+        void addReflectedMultiplayerSpell(const ESM::ActiveSpells::ActiveSpellParams& params);
+
         bool removeMultiplayerSpell(const MWWorld::Ptr& ptr, const ESM::RefId& sourceSpellId);
 
     private:
-        void mpOnSpellAdded(const MWWorld::Ptr& ptr, const ActiveSpellParams& spell);
+        // Once the spell has been applied: the others get what became of it
+        void mpOnSpellAdded(const MWWorld::Ptr& ptr, const ActiveSpellParams& queued, const ESM::RefId& activeSpellId);
         void mpOnSpellRemoved(const MWWorld::Ptr& ptr, const ActiveSpellParams& spell);
-        // Active spell ids of spells received from the network, which are not sent back
+        // Active spell ids of spells the server doesn't hear about: queued ones received from the network, and those
+        // of which nothing was left once applied
         std::set<ESM::RefId> mMpNetworkSpells;
 
     public:

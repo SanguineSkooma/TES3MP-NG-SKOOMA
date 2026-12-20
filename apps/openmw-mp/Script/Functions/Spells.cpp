@@ -123,12 +123,21 @@ void SpellFunctions::AddSpellActiveEffect(unsigned short pid, int effectId, doub
     Player* player;
     GET_PLAYER(pid, player, );
 
-    ESM::ActiveEffect effect;
-    effect.mEffectId = Utils::getEffectId(effectId);
-    effect.mMagnitude = magnitude;
-    effect.mDuration = duration;
-    effect.mTimeLeft = timeLeft;
+    ESM::ActiveEffect effect = Utils::makeActiveEffect(Utils::getEffectId(effectId), magnitude, duration, timeLeft,
+        static_cast<int>(storedActiveEffects.size()));
     Utils::setActiveEffectArg(effect, arg);
+
+    storedActiveEffects.push_back(effect);
+}
+
+void SpellFunctions::AddSpellActiveEffectByRefId(unsigned short pid, const char* effectRefId, double magnitude, double duration, double timeLeft, const char* argRefId) noexcept
+{
+    Player* player;
+    GET_PLAYER(pid, player, );
+
+    ESM::ActiveEffect effect = Utils::makeActiveEffect(Utils::toRefId(effectRefId), magnitude, duration, timeLeft,
+        static_cast<int>(storedActiveEffects.size()));
+    effect.mArg = Utils::toRefId(argRefId);
 
     storedActiveEffects.push_back(effect);
 }
@@ -210,6 +219,30 @@ unsigned int SpellFunctions::GetSpellsActiveEffectId(unsigned short pid, unsigne
         return 0;
 
     return Utils::getEffectIndex(player->spellsActiveChanges.activeSpells.at(spellIndex).params.mEffects.at(effectIndex).mEffectId);
+}
+
+const char* SpellFunctions::GetSpellsActiveEffectRefId(unsigned short pid, unsigned int spellIndex, unsigned int effectIndex) noexcept
+{
+    Player* player;
+    GET_PLAYER(pid, player, "");
+
+    if (spellIndex >= player->spellsActiveChanges.activeSpells.size())
+        return "";
+
+    return Utils::refIdToCString(player->spellsActiveChanges.activeSpells.at(spellIndex).params.mEffects.at(effectIndex).mEffectId);
+}
+
+const char* SpellFunctions::GetSpellsActiveEffectArgRefId(unsigned short pid, unsigned int spellIndex, unsigned int effectIndex) noexcept
+{
+    Player* player;
+    GET_PLAYER(pid, player, "");
+
+    if (spellIndex >= player->spellsActiveChanges.activeSpells.size())
+        return "";
+
+    const ESM::ActiveEffect& effect = player->spellsActiveChanges.activeSpells.at(spellIndex).params.mEffects.at(effectIndex);
+    const ESM::RefId* arg = std::get_if<ESM::RefId>(&effect.mArg);
+    return arg == nullptr ? "" : Utils::refIdToCString(*arg);
 }
 
 int SpellFunctions::GetSpellsActiveEffectArg(unsigned short pid, unsigned int spellIndex, unsigned int effectIndex) noexcept

@@ -18,6 +18,7 @@
     {"AddSpell",                         SpellFunctions::AddSpell},\
     {"AddSpellActive",                   SpellFunctions::AddSpellActive},\
     {"AddSpellActiveEffect",             SpellFunctions::AddSpellActiveEffect},\
+    {"AddSpellActiveEffectByRefId",      SpellFunctions::AddSpellActiveEffectByRefId},\
     {"AddCooldownSpell",                 SpellFunctions::AddCooldownSpell},\
     \
     {"GetSpellId",                       SpellFunctions::GetSpellId},\
@@ -26,6 +27,8 @@
     {"GetSpellsActiveStackingState",     SpellFunctions::GetSpellsActiveStackingState},\
     {"GetSpellsActiveEffectCount",       SpellFunctions::GetSpellsActiveEffectCount},\
     {"GetSpellsActiveEffectId",          SpellFunctions::GetSpellsActiveEffectId},\
+    {"GetSpellsActiveEffectRefId",       SpellFunctions::GetSpellsActiveEffectRefId},\
+    {"GetSpellsActiveEffectArgRefId",    SpellFunctions::GetSpellsActiveEffectArgRefId},\
     {"GetSpellsActiveEffectArg",         SpellFunctions::GetSpellsActiveEffectArg},\
     {"GetSpellsActiveEffectMagnitude",   SpellFunctions::GetSpellsActiveEffectMagnitude},\
     {"GetSpellsActiveEffectDuration",    SpellFunctions::GetSpellsActiveEffectDuration},\
@@ -175,6 +178,11 @@ public:
     static void AddSpellActiveEffect(unsigned short pid, int effectId, double magnitude, double duration, double timeLeft, int arg) noexcept;
 
     /**
+    * \brief Like AddSpellActiveEffect, but with the effect's refId, which effects added by mods have too.
+    */
+    static void AddSpellActiveEffectByRefId(unsigned short pid, const char* effectRefId, double magnitude, double duration, double timeLeft, const char* argRefId) noexcept;
+
+    /**
     * \brief Add a new cooldown spell to the cooldown changes for a player.
     *
     * \param pid The player ID whose cooldown changes should be used.
@@ -239,6 +247,16 @@ public:
     * \return The id of the effect.
     */
     static unsigned int GetSpellsActiveEffectId(unsigned short pid, unsigned int spellIndex, unsigned int effectIndex) noexcept;
+
+    /**
+    * \brief Like GetSpellsActiveEffectId, but with the effect's refId, which effects added by mods have too.
+    */
+    static const char* GetSpellsActiveEffectRefId(unsigned short pid, unsigned int spellIndex, unsigned int effectIndex) noexcept;
+
+    /**
+    * \brief Get the refId of the skill or attribute of an active effect, or an empty string.
+    */
+    static const char* GetSpellsActiveEffectArgRefId(unsigned short pid, unsigned int spellIndex, unsigned int effectIndex) noexcept;
 
     /**
     * \brief Get the arg for an effect index at a spell index in a player's latest spells active changes.

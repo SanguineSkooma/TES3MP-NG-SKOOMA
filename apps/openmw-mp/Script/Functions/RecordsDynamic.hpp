@@ -30,6 +30,7 @@
     {"GetRecordQuantity",                       RecordsDynamicFunctions::GetRecordQuantity},\
     \
     {"GetRecordEffectId",                       RecordsDynamicFunctions::GetRecordEffectId},\
+    {"GetRecordEffectRefId",                    RecordsDynamicFunctions::GetRecordEffectRefId},\
     {"GetRecordEffectAttribute",                RecordsDynamicFunctions::GetRecordEffectAttribute},\
     {"GetRecordEffectSkill",                    RecordsDynamicFunctions::GetRecordEffectSkill},\
     {"GetRecordEffectRangeType",                RecordsDynamicFunctions::GetRecordEffectRangeType},\
@@ -116,6 +117,7 @@
     {"SetRecordEnchantmentIdByIndex",           RecordsDynamicFunctions::SetRecordEnchantmentIdByIndex},\
     \
     {"SetRecordEffectId",                       RecordsDynamicFunctions::SetRecordEffectId},\
+    {"SetRecordEffectRefId",                    RecordsDynamicFunctions::SetRecordEffectRefId},\
     {"SetRecordEffectAttribute",                RecordsDynamicFunctions::SetRecordEffectAttribute},\
     {"SetRecordEffectSkill",                    RecordsDynamicFunctions::SetRecordEffectSkill},\
     {"SetRecordEffectRangeType",                RecordsDynamicFunctions::SetRecordEffectRangeType},\
@@ -327,6 +329,11 @@ public:
     * \return The ID of the effect.
     */
     static unsigned int GetRecordEffectId(unsigned int recordIndex, unsigned int effectIndex) noexcept;
+
+    /**
+    * \brief Like GetRecordEffectId, but with the effect's refId, which effects added by mods have too.
+    */
+    static const char* GetRecordEffectRefId(unsigned int recordIndex, unsigned int effectIndex) noexcept;
 
     /**
     * \brief Get the ID of the attribute modified by the effect at a certain index in the
@@ -981,6 +988,11 @@ public:
     * \return void
     */
     static void SetRecordEffectId(unsigned int effectId) noexcept;
+
+    /**
+    * \brief Like SetRecordEffectId, but with the effect's refId, which effects added by mods have too.
+    */
+    static void SetRecordEffectRefId(const char* effectRefId) noexcept;
 
     /**
     * \brief Set the ID of the attribute modified by the temporary effect stored on

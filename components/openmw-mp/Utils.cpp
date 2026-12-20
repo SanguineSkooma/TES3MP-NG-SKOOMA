@@ -119,6 +119,20 @@ void Utils::setActiveEffectArg(ESM::ActiveEffect &effect, int arg)
         effect.mArg = ESM::RefId();
 }
 
+ESM::ActiveEffect Utils::makeActiveEffect(const ESM::RefId &effectId, double magnitude, double duration, double timeLeft, int effectIndex)
+{
+    ESM::ActiveEffect effect{};
+    effect.mEffectId = effectId;
+    effect.mMagnitude = static_cast<float>(magnitude);
+    effect.mMinMagnitude = effect.mMagnitude;
+    effect.mMaxMagnitude = effect.mMagnitude;
+    effect.mDuration = static_cast<float>(duration);
+    effect.mTimeLeft = static_cast<float>(timeLeft);
+    effect.mEffectIndex = effectIndex;
+    effect.mFlags = ESM::ActiveEffect::Flag_None;
+    return effect;
+}
+
 const char *Utils::getSkillName(int skillIndex)
 {
     ESM::RefId id = ESM::Skill::indexToRefId(skillIndex);

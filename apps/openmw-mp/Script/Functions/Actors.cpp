@@ -261,6 +261,18 @@ unsigned int ActorFunctions::GetActorSpellsActiveEffectId(unsigned int actorInde
     return Utils::getEffectIndex(readActorList->baseActors.at(actorIndex).spellsActiveChanges.activeSpells.at(spellIndex).params.mEffects.at(effectIndex).mEffectId);
 }
 
+const char* ActorFunctions::GetActorSpellsActiveEffectRefId(unsigned int actorIndex, unsigned int spellIndex, unsigned int effectIndex) noexcept
+{
+    return Utils::refIdToCString(readActorList->baseActors.at(actorIndex).spellsActiveChanges.activeSpells.at(spellIndex).params.mEffects.at(effectIndex).mEffectId);
+}
+
+const char* ActorFunctions::GetActorSpellsActiveEffectArgRefId(unsigned int actorIndex, unsigned int spellIndex, unsigned int effectIndex) noexcept
+{
+    const ESM::ActiveEffect& effect = readActorList->baseActors.at(actorIndex).spellsActiveChanges.activeSpells.at(spellIndex).params.mEffects.at(effectIndex);
+    const ESM::RefId* arg = std::get_if<ESM::RefId>(&effect.mArg);
+    return arg == nullptr ? "" : Utils::refIdToCString(*arg);
+}
+
 int ActorFunctions::GetActorSpellsActiveEffectArg(unsigned int actorIndex, unsigned int spellIndex, unsigned int effectIndex) noexcept
 {
     return Utils::getActiveEffectArg(readActorList->baseActors.at(actorIndex).spellsActiveChanges.activeSpells.at(spellIndex).params.mEffects.at(effectIndex));
@@ -505,12 +517,18 @@ void ActorFunctions::AddActorSpellActive(const char* spellId, const char* displa
 
 void ActorFunctions::AddActorSpellActiveEffect(int effectId, double magnitude, double duration, double timeLeft, int arg) noexcept
 {
-    ESM::ActiveEffect effect;
-    effect.mEffectId = Utils::getEffectId(effectId);
-    effect.mMagnitude = magnitude;
-    effect.mDuration = duration;
-    effect.mTimeLeft = timeLeft;
+    ESM::ActiveEffect effect = Utils::makeActiveEffect(Utils::getEffectId(effectId), magnitude, duration, timeLeft,
+        static_cast<int>(storedActorActiveEffects.size()));
     Utils::setActiveEffectArg(effect, arg);
+
+    storedActorActiveEffects.push_back(effect);
+}
+
+void ActorFunctions::AddActorSpellActiveEffectByRefId(const char* effectRefId, double magnitude, double duration, double timeLeft, const char* argRefId) noexcept
+{
+    ESM::ActiveEffect effect = Utils::makeActiveEffect(Utils::toRefId(effectRefId), magnitude, duration, timeLeft,
+        static_cast<int>(storedActorActiveEffects.size()));
+    effect.mArg = Utils::toRefId(argRefId);
 
     storedActorActiveEffects.push_back(effect);
 }

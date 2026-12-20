@@ -8,6 +8,7 @@
 #include "../mwworld/worldimp.hpp"
 
 #include "RecordHelper.hpp"
+#include "SpellSync.hpp"
 #include "Main.hpp"
 #include "CellController.hpp"
 #include "Cell.hpp"
@@ -691,7 +692,8 @@ void RecordHelper::overrideRecord(const mwmp::DoorRecord& record)
 
 void RecordHelper::overrideRecord(const mwmp::EnchantmentRecord& record)
 {
-    const ESM::Enchantment &recordData = record.data;
+    ESM::Enchantment recordData = record.data;
+    mwmp::SpellSync::dropUnknownEffects(recordData.mEffects, recordData.mId);
 
     if (recordData.mId.empty())
     {
@@ -1145,7 +1147,8 @@ void RecordHelper::overrideRecord(const mwmp::NpcRecord& record)
 
 void RecordHelper::overrideRecord(const mwmp::PotionRecord& record)
 {
-    const ESM::Potion &recordData = record.data;
+    ESM::Potion recordData = record.data;
+    mwmp::SpellSync::dropUnknownEffects(recordData.mEffects, recordData.mId);
 
     if (recordData.mId.empty())
     {
@@ -1404,7 +1407,8 @@ void RecordHelper::overrideRecord(const mwmp::SoundRecord& record)
 
 void RecordHelper::overrideRecord(const mwmp::SpellRecord& record)
 {
-    const ESM::Spell &recordData = record.data;
+    ESM::Spell recordData = record.data;
+    mwmp::SpellSync::dropUnknownEffects(recordData.mEffects, recordData.mId);
 
     if (recordData.mId.empty())
     {

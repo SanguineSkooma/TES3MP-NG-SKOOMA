@@ -320,6 +320,11 @@ unsigned int RecordsDynamicFunctions::GetRecordEffectId(unsigned int recordIndex
     return Utils::getEffectIndex(GetRecordEffects(recordIndex).mList.at(effectIndex).mData.mEffectID);
 }
 
+const char* RecordsDynamicFunctions::GetRecordEffectRefId(unsigned int recordIndex, unsigned int effectIndex) noexcept
+{
+    return Utils::refIdToCString(GetRecordEffects(recordIndex).mList.at(effectIndex).mData.mEffectID);
+}
+
 int RecordsDynamicFunctions::GetRecordEffectAttribute(unsigned int recordIndex, unsigned int effectIndex) noexcept
 {
     return ESM::Attribute::refIdToIndex(GetRecordEffects(recordIndex).mList.at(effectIndex).mData.mAttribute);
@@ -1649,6 +1654,11 @@ void RecordsDynamicFunctions::SetRecordEnchantmentIdByIndex(unsigned int index, 
 void RecordsDynamicFunctions::SetRecordEffectId(unsigned int effectId) noexcept
 {
     tempEffect.mEffectID = Utils::getEffectId(effectId);
+}
+
+void RecordsDynamicFunctions::SetRecordEffectRefId(const char* effectRefId) noexcept
+{
+    tempEffect.mEffectID = Utils::toRefId(effectRefId);
 }
 
 void RecordsDynamicFunctions::SetRecordEffectAttribute(int attributeId) noexcept

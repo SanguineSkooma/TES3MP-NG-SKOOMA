@@ -732,7 +732,10 @@ void MechanicsHelper::createSpellGfx(const MWWorld::Ptr& targetPtr, const std::v
 {
     for (auto&& effect : mEffects)
     {
-        const ESM::MagicEffect* magicEffect = MWBase::Environment::get().getWorld()->getStore().get<ESM::MagicEffect>().find(effect.mEffectId);
+        const ESM::MagicEffect* magicEffect = MWBase::Environment::get().getWorld()->getStore().get<ESM::MagicEffect>().search(effect.mEffectId);
+        // From a mod that this client doesn't have
+        if (magicEffect == nullptr)
+            continue;
 
         const ESM::Static* castStatic;
         if (!magicEffect->mHit.empty())

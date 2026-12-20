@@ -13,7 +13,7 @@ namespace mwmp
         virtual void Packet(RakNet::BitStream *newBitstream, bool send);
 
     protected:
-        static const int maxEffects = 20;
+        static const int maxEffects = 100;
     };
 }
 

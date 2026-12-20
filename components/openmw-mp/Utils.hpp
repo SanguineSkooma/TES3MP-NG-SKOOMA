@@ -57,6 +57,8 @@ namespace Utils
     ESM::RefId getEffectId(int effectIndex);
     int getActiveEffectArg(const ESM::ActiveEffect &effect);
     void setActiveEffectArg(ESM::ActiveEffect &effect, int arg);
+    // An active effect as the server's scripts describe it: already resolved, so with a fixed magnitude
+    ESM::ActiveEffect makeActiveEffect(const ESM::RefId &effectId, double magnitude, double duration, double timeLeft, int effectIndex);
     bool effectTargetsSkill(const ESM::RefId &effectId);
     bool effectTargetsAttribute(const ESM::RefId &effectId);
     // Skill and attribute names in their usual capitalization ("Block", "Strength"), or nullptr for bad indexes

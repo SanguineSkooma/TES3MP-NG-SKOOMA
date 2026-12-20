@@ -47,6 +47,8 @@
 #include "../mwmp/CellController.hpp"
 #include "../mwmp/MechanicsHelper.hpp"
 #include "../mwmp/ObjectList.hpp"
+#include "../mwmp/PlayerList.hpp"
+#include "../mwmp/SpellSync.hpp"
 /*
     End of tes3mp addition
 */
@@ -396,6 +398,10 @@ namespace
                     MWBase::Environment::get().getWindowManager()->messageBox("#{sMagicPCResisted}");
                 else if (caster == MWMechanics::getPlayer())
                     MWBase::Environment::get().getWindowManager()->messageBox("#{sMagicTargetResisted}");
+                // tes3mp addition: tell another client's player, whose client doesn't decide this itself
+                else if (mwmp::Main::isInitialized() && mwmp::PlayerList::isDedicatedPlayer(caster)
+                    && !MechanicsHelper::isNetworkDriven(target))
+                    mwmp::SpellSync::sendResisted(caster);
                 return MWMechanics::MagicApplicationResult::Type::REMOVED;
             }
             else if (!(magicEffect->mData.mFlags & ESM::MagicEffect::NoMagnitude))
@@ -1302,7 +1308,11 @@ namespace MWMechanics
                         packet to do it instead
                     */
                     if (mwmp::Main::isInitialized())
-                        MechanicsHelper::sendObjectLock(target, magnitude);
+                    {
+                        // Only the client that the spell was cast on sends it
+                        if (!MechanicsHelper::isNetworkDriven(caster))
+                            MechanicsHelper::sendObjectLock(target, magnitude);
+                    }
                     else
                         target.getCellRef().lock(magnitude);
                     /*
@@ -1318,7 +1328,9 @@ namespace MWMechanics
             if (target.getClass().canLock(target))
             {
                 // Use the player instead of the caster for vanilla crime compatibility
-                MWBase::Environment::get().getMechanicsManager()->unlockAttempted(getPlayer(), target);
+                // tes3mp change: a spell cast on another client isn't the doing of this client's player
+                if (!MechanicsHelper::isNetworkDriven(caster))
+                    MWBase::Environment::get().getMechanicsManager()->unlockAttempted(getPlayer(), target);
 
                 MWRender::Animation* animation = world->getAnimation(target);
                 if (animation)
@@ -1340,7 +1352,11 @@ namespace MWMechanics
                             packet to do it instead
                         */
                         if (mwmp::Main::isInitialized())
-                            MechanicsHelper::sendObjectLock(target, 0);
+                        {
+                            // Only the client that the spell was cast on sends it
+                            if (!MechanicsHelper::isNetworkDriven(caster))
+                                MechanicsHelper::sendObjectLock(target, 0);
+                        }
                         else
                             target.getCellRef().unlock();
                         /*

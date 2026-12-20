@@ -183,8 +183,8 @@ namespace mwmp
             return res;
         }
 
-        // RefIds of hardcoded record types (magic effects, skills, attributes) travel as their integer index,
-        // which is what TES3MP's server scripts have always used
+        // RefIds of hardcoded record types (skills, attributes) travel as their integer index, which is what TES3MP's
+        // server scripts have always used. Not those of magic effects: mods add their own, which have no index
         template <class ToIndex, class FromIndex>
         bool RWIndexedRefId(ESM::RefId &refId, bool write, ToIndex toIndex, FromIndex fromIndex)
         {
@@ -201,7 +201,7 @@ namespace mwmp
         // clients and is not transferred.
         bool RWActiveEffect(ESM::ActiveEffect &effect, bool write)
         {
-            RWIndexedRefId(effect.mEffectId, write, ESM::MagicEffect::refIdToIndex, ESM::MagicEffect::indexToRefId);
+            RW(effect.mEffectId, write, true);
 
             ESM::RefId arg;
             if (write && std::holds_alternative<ESM::RefId>(effect.mArg))

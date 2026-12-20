@@ -55,6 +55,8 @@
     {"GetActorSpellsActiveStackingState",      ActorFunctions::GetActorSpellsActiveStackingState},\
     {"GetActorSpellsActiveEffectCount",        ActorFunctions::GetActorSpellsActiveEffectCount},\
     {"GetActorSpellsActiveEffectId",           ActorFunctions::GetActorSpellsActiveEffectId},\
+    {"GetActorSpellsActiveEffectRefId",        ActorFunctions::GetActorSpellsActiveEffectRefId},\
+    {"GetActorSpellsActiveEffectArgRefId",     ActorFunctions::GetActorSpellsActiveEffectArgRefId},\
     {"GetActorSpellsActiveEffectArg",          ActorFunctions::GetActorSpellsActiveEffectArg},\
     {"GetActorSpellsActiveEffectMagnitude",    ActorFunctions::GetActorSpellsActiveEffectMagnitude},\
     {"GetActorSpellsActiveEffectDuration",     ActorFunctions::GetActorSpellsActiveEffectDuration},\
@@ -108,6 +110,7 @@
     \
     {"AddActorSpellActive",                    ActorFunctions::AddActorSpellActive},\
     {"AddActorSpellActiveEffect",              ActorFunctions::AddActorSpellActiveEffect},\
+    {"AddActorSpellActiveEffectByRefId",       ActorFunctions::AddActorSpellActiveEffectByRefId},\
     \
     {"AddActor",                               ActorFunctions::AddActor},\
     \
@@ -498,6 +501,16 @@ public:
     * \return The id of the effect.
     */
     static unsigned int GetActorSpellsActiveEffectId(unsigned int actorIndex, unsigned int spellIndex, unsigned int effectIndex) noexcept;
+
+    /**
+    * \brief Like GetActorSpellsActiveEffectId, but with the effect's refId, which effects added by mods have too.
+    */
+    static const char* GetActorSpellsActiveEffectRefId(unsigned int actorIndex, unsigned int spellIndex, unsigned int effectIndex) noexcept;
+
+    /**
+    * \brief Get the refId of the skill or attribute of an active effect, or an empty string.
+    */
+    static const char* GetActorSpellsActiveEffectArgRefId(unsigned int actorIndex, unsigned int spellIndex, unsigned int effectIndex) noexcept;
 
     /**
     * \brief Get the arg for an effect index at a spell index in an actor's latest spells active changes.
@@ -897,6 +910,11 @@ public:
     * \return void
     */
     static void AddActorSpellActiveEffect(int effectId, double magnitude, double duration, double timeLeft, int arg) noexcept;
+
+    /**
+    * \brief Like AddActorSpellActiveEffect, but with the effect's refId, which effects added by mods have too.
+    */
+    static void AddActorSpellActiveEffectByRefId(const char* effectRefId, double magnitude, double duration, double timeLeft, const char* argRefId) noexcept;
 
     /**
     * \brief Add a copy of the server's temporary actor to the server's temporary actor list.

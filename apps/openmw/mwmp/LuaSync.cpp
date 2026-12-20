@@ -29,6 +29,7 @@
 #include "LocalPlayer.hpp"
 #include "LuaWorldSync.hpp"
 #include "CrimeSync.hpp"
+#include "SpellSync.hpp"
 #include "Main.hpp"
 #include "Networking.hpp"
 #include "PlayerList.hpp"
@@ -786,7 +787,7 @@ void LuaSync::updateLua(float dt)
                 }
                 case LuaMessage::REMOTE_CALL:
                 {
-                    if (CrimeSync::receive(message))
+                    if (CrimeSync::receive(message) || SpellSync::receive(message))
                         break;
                     const ESM::RefNum target = toLocalObject(message.target);
                     if (target.isSet())

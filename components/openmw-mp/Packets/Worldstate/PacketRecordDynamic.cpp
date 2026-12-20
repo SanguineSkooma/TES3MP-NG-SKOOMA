@@ -671,7 +671,7 @@ void PacketRecordDynamic::Packet(RakNet::BitStream *newBitstream, bool send)
             RW(recordData.mData.mValue, send);
             for (int i = 0; i < 4; ++i)
             {
-                RWIndexedRefId(recordData.mData.mEffectID[i], send, ESM::MagicEffect::refIdToIndex, ESM::MagicEffect::indexToRefId);
+                RW(recordData.mData.mEffectID[i], send, true);
                 RWIndexedRefId(recordData.mData.mAttributes[i], send, ESM::Attribute::refIdToIndex, ESM::Attribute::indexToRefId);
                 RWIndexedRefId(recordData.mData.mSkills[i], send, ESM::Skill::refIdToIndex, ESM::Skill::indexToRefId);
             }
@@ -956,7 +956,7 @@ void PacketRecordDynamic::ProcessEffects(ESM::EffectList &effectList, bool send)
 
     for (auto &&effect : effectList.mList)
     {
-        RWIndexedRefId(effect.mData.mEffectID, send, ESM::MagicEffect::refIdToIndex, ESM::MagicEffect::indexToRefId);
+        RW(effect.mData.mEffectID, send, true);
         RWIndexedRefId(effect.mData.mAttribute, send, ESM::Attribute::refIdToIndex, ESM::Attribute::indexToRefId);
         RWIndexedRefId(effect.mData.mSkill, send, ESM::Skill::refIdToIndex, ESM::Skill::indexToRefId);
         RW(effect.mData.mRange, send);
