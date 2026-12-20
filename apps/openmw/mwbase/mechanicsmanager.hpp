@@ -122,6 +122,9 @@ namespace MWBase
             const MWWorld::Ptr& ptr, const MWWorld::Ptr& target, const std::set<MWWorld::Ptr>* targetAllies)
             = 0;
 
+        /// tes3mp addition: a guard fights the player \a target, so the guards that were going to arrest them do too
+        virtual void guardsJoinCombat(const MWWorld::Ptr& target) = 0;
+
         /// Removes an actor and its allies from combat with the actor's targets.
         virtual void stopCombat(const MWWorld::Ptr& ptr) = 0;
 

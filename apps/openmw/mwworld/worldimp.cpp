@@ -2500,7 +2500,8 @@ namespace MWWorld
         for (Ptr& ptr : ptrsToUpdate)
         {
             const ESM::Position position = ptr.getRefData().getPosition();
-            const unsigned int refNum = ptr.getCellRef().getRefNum().mIndex;
+            const ESM::RefNum fullRefNum = ptr.getCellRef().getRefNum();
+            const unsigned int refNum = ptr.getCellRef().getMpRefNumIndex();
             const unsigned int mpNum = ptr.getCellRef().getMpNum();
             CellStore* cellStore = ptr.getCell();
 
@@ -2510,8 +2511,10 @@ namespace MWWorld
 
             MWWorld::ManualRef reference(getStore(), refId, 1);
             MWWorld::Ptr newPtr = placeObject(reference.getPtr(), cellStore, position);
-            newPtr.getCellRef().setRefNum(refNum);
+            mWorldModel.deregisterLiveCellRef(*newPtr.getBase());
+            newPtr.getCellRef().setRefNum(fullRefNum);
             newPtr.getCellRef().setMpNum(mpNum);
+            mWorldModel.registerPtr(newPtr);
 
             // Update Ptrs for LocalActors and DedicatedActors
             if (newPtr.getClass().isActor())

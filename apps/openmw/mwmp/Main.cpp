@@ -55,6 +55,7 @@
 
     Include additional headers for multiplayer purposes
 */
+#include "CrimeSync.hpp"
 #include "LuaWorldSync.hpp"
 #include "ScriptSync.hpp"
 /*
@@ -203,6 +204,7 @@ void Main::frame(float dt)
     get().getGUIController()->update(dt);
 
     LuaWorldSync::flush();
+    CrimeSync::update(dt);
     ScriptSync::get().update(dt);
     LuaSync::get().update(dt);
 }

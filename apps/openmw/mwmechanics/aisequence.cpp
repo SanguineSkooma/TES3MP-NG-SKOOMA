@@ -229,6 +229,32 @@ namespace MWMechanics
         removePackagesById(AiPackageTypeId::Pursue);
     }
 
+    /*
+        Start of tes3mp addition
+
+        With several players, a guard can be after more than one of them
+    */
+    bool AiSequence::isInPursuit(const MWWorld::Ptr& actor) const
+    {
+        return std::any_of(mPackages.begin(), mPackages.end(), [&](const auto& package) {
+            return package->getTypeId() == AiPackageTypeId::Pursue && package->targetIs(actor);
+        });
+    }
+
+    void AiSequence::stopPursuit(const MWWorld::Ptr& actor)
+    {
+        for (auto it = mPackages.begin(); it != mPackages.end();)
+        {
+            if ((*it)->getTypeId() == AiPackageTypeId::Pursue && (*it)->targetIs(actor))
+                it = erase(it);
+            else
+                ++it;
+        }
+    }
+    /*
+        End of tes3mp addition
+    */
+
     bool AiSequence::isPackageDone() const
     {
         return mDone;

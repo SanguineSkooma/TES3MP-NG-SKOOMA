@@ -28,6 +28,7 @@
 #include "DedicatedPlayer.hpp"
 #include "LocalPlayer.hpp"
 #include "LuaWorldSync.hpp"
+#include "CrimeSync.hpp"
 #include "Main.hpp"
 #include "Networking.hpp"
 #include "PlayerList.hpp"
@@ -771,6 +772,8 @@ void LuaSync::updateLua(float dt)
                 }
                 case LuaMessage::EFFECT:
                 {
+                    if (CrimeSync::receive(message))
+                        break;
                     ESM::RefNum target;
                     if (message.target.kind != NetObjectId::NONE)
                     {
@@ -783,6 +786,8 @@ void LuaSync::updateLua(float dt)
                 }
                 case LuaMessage::REMOTE_CALL:
                 {
+                    if (CrimeSync::receive(message))
+                        break;
                     const ESM::RefNum target = toLocalObject(message.target);
                     if (target.isSet())
                         lua->mpRemoteCall(target, message.name, toLocal(message.data));

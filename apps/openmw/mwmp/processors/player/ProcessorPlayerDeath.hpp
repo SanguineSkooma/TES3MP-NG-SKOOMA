@@ -3,6 +3,7 @@
 
 
 #include "../PlayerProcessor.hpp"
+#include "../../CrimeSync.hpp"
 
 namespace mwmp
 {
@@ -29,6 +30,7 @@ namespace mwmp
                 LOG_APPEND(TimedLog::LOG_INFO, "- Packet was about %s", player->npc.mName.c_str());
 
                 static_cast<DedicatedPlayer*>(player)->die();
+                CrimeSync::forgive(static_cast<DedicatedPlayer*>(player)->getPtr());
             }
         }
     };

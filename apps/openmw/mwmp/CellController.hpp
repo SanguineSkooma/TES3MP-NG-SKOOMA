@@ -42,6 +42,7 @@ namespace mwmp
         void setQueuedDeathState(MWWorld::Ptr ptr, unsigned int deathState);
 
         void setLocalActorRecord(std::string actorIndex, std::string cellIndex);
+        std::vector<MWWorld::Ptr> getLocalActorPtrs() const;
         void removeLocalActorRecord(std::string actorIndex);
         
         bool isLocalActor(MWWorld::Ptr ptr);

@@ -295,6 +295,14 @@ void CellController::setQueuedDeathState(MWWorld::Ptr ptr, unsigned int deathSta
     queuedDeathStates[actorIndex] = deathState;
 }
 
+std::vector<MWWorld::Ptr> CellController::getLocalActorPtrs() const
+{
+    std::vector<MWWorld::Ptr> ptrs;
+    for (const auto& [cellIndex, cell] : cellsInitialized)
+        cell->getLocalActorPtrs(ptrs);
+    return ptrs;
+}
+
 void CellController::setLocalActorRecord(std::string actorIndex, std::string cellIndex)
 {
     localActorsToCells[actorIndex] = cellIndex;

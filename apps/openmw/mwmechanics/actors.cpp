@@ -74,6 +74,7 @@
 #include "../mwmp/ObjectList.hpp"
 #include <components/openmw-mp/Utils.hpp>
 #include "../mwmp/LocalActor.hpp"
+#include "../mwmp/CrimeSync.hpp"
 /*
     End of tes3mp addition
 */
@@ -941,6 +942,14 @@ namespace MWMechanics
 
                         if (caster.getClass().isNpc() && caster.getClass().getNpcStats(caster).isWerewolf())
                             caster.getClass().getNpcStats(caster).addWerewolfKill();
+                        // tes3mp addition: another client's player answers for their crimes on that client
+                        if (mwmp::Main::isInitialized() && mwmp::PlayerList::isDedicatedPlayer(caster))
+                        {
+                            MWBase::Environment::get().getMechanicsManager()->actorKilled(creature, caster);
+                            actorKilled = true;
+                            break;
+                        }
+
                         if (caster == player || playerFollowers.find(caster) != playerFollowers.end())
                         {
                             MWBase::Environment::get().getMechanicsManager()->actorKilled(creature, player);
@@ -1276,6 +1285,8 @@ namespace MWMechanics
         const auto mechanicsManager = MWBase::Environment::get().getMechanicsManager();
         const auto world = MWBase::Environment::get().getWorld();
 
+        const bool isRemote = mwmp::CrimeSync::isRemoteActor(ptr); // tes3mp addition
+
         if (actorClass.isClass(ptr, "Guard") && !creatureStats.getAiSequence().isInPursuit()
             && !creatureStats.getAiSequence().isInCombat()
             && creatureStats.getMagicEffects().getOrDefault(ESM::MagicEffect::CalmHumanoid).getMagnitude() == 0)
@@ -1286,6 +1297,8 @@ namespace MWMechanics
             // In vanilla morrowind, the greeting dialogue is scripted to either arrest the player (< 5000 bounty) or
             // attack (>= 5000 bounty)
             if (playerStats.getBounty() >= cutoff
+                // tes3mp addition: for a guard that another client simulates, this is only checked now and then
+                && (!isRemote || mwmp::CrimeSync::looksForPlayer(ptr))
                 // TODO: do not run these two every frame. keep an Aware state for each actor and update it every 0.2 s
                 // or so?
                 && world->getLOS(ptr, player) && mechanicsManager->awarenessCheck(player, ptr))
@@ -1309,6 +1322,8 @@ namespace MWMechanics
                     // Stops the guard from quitting combat if player is unreachable
                     creatureStats.setHitAttemptActor(playerNum);
                 }
+                else if (isRemote) // tes3mp addition
+                    mwmp::CrimeSync::orderPursuit(ptr, playerStats.getBounty());
                 else
                     creatureStats.getAiSequence().stack(AiPursue(player), ptr);
                 creatureStats.setAlarmed(true);
@@ -1323,14 +1338,21 @@ namespace MWMechanics
             if (npcStats.getCrimeId() <= world->getPlayer().getCrimeId())
             {
                 // Calm witness down
-                if (ptr.getClass().isClass(ptr, "Guard"))
-                    creatureStats.getAiSequence().stopPursuit();
-                stopCombat(ptr);
+                // tes3mp change (major): in multiplayer, only with this client's player. Whoever else did something
+                // to this actor hasn't paid for it
+                if (mwmp::Main::isInitialized())
+                    mwmp::CrimeSync::letGo(ptr, player);
+                else
+                {
+                    if (ptr.getClass().isClass(ptr, "Guard"))
+                        creatureStats.getAiSequence().stopPursuit();
+                    stopCombat(ptr);
 
-                // Reset factors to attack
-                creatureStats.setAttacked(false);
-                creatureStats.setAlarmed(false);
-                creatureStats.setAiSetting(AiSetting::Fight, ptr.getClass().getBaseFightRating(ptr));
+                    // Reset factors to attack
+                    creatureStats.setAttacked(false);
+                    creatureStats.setAlarmed(false);
+                    creatureStats.setAiSetting(AiSetting::Fight, ptr.getClass().getBaseFightRating(ptr));
+                }
 
                 // Restore original disposition
                 npcStats.setCrimeDispositionModifier(0);
@@ -1345,14 +1367,11 @@ namespace MWMechanics
                 with them as though they have paid their bounty
             */
             else if (mwmp::Main::isInitialized() && mwmp::Main::get().getLocalPlayer()->diedSinceArrestAttempt
-                && creatureStats.getAiSequence().isInCombat(player))
+                && (isRemote || creatureStats.getAiSequence().isInCombat(player)))
             {
                 if (difftime(mwmp::Main::get().getLocalPlayer()->deathTime, npcStats.getCrimeTime()) > 0)
                 {
-                    stopCombat(ptr);
-                    creatureStats.setAttacked(false);
-                    creatureStats.setAlarmed(false);
-                    creatureStats.setAiSetting(AiSetting::Fight, ptr.getClass().getBaseFightRating(ptr));
+                    mwmp::CrimeSync::letGo(ptr, player);
                     npcStats.setCrimeId(-1);
                     npcStats.setCrimeTime(time(0));
                     LOG_MESSAGE_SIMPLE(TimedLog::LOG_INFO, "NPC %s %i-%i has forgiven player's crimes after the player's death",
@@ -1812,6 +1831,10 @@ namespace MWMechanics
                             }
                         }
                     }
+                    // tes3mp addition: guards and witnesses that other clients simulate, for this client's player
+                    else if (aiActive && inProcessingRange && actor.getPtr().getClass().isNpc()
+                        && mwmp::CrimeSync::isRemoteActor(actor.getPtr()))
+                        updateCrimePursuit(actor.getPtr(), duration, cachedAllies);
                     else if (runsAi && !isPlayer && isConscious(actor.getPtr()) // tes3mp change (minor)
                         && !(luaControls && luaControls->mDisableAI))
                     {

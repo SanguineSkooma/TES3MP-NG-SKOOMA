@@ -119,6 +119,8 @@ namespace MWMechanics
         void startCombat(
             const MWWorld::Ptr& ptr, const MWWorld::Ptr& target, const std::set<MWWorld::Ptr>* targetAllies) override;
 
+        void guardsJoinCombat(const MWWorld::Ptr& target) override; // tes3mp addition
+
         void stopCombat(const MWWorld::Ptr& ptr) override;
 
         /**

@@ -118,6 +118,12 @@ namespace MWMechanics
         /// Is there any pursuit package.
         bool isInPursuit() const;
 
+        /// tes3mp addition: are we going to arrest this particular actor?
+        bool isInPursuit(const MWWorld::Ptr& actor) const;
+
+        /// tes3mp addition: don't arrest this particular actor anymore
+        void stopPursuit(const MWWorld::Ptr& actor);
+
         /// Is the actor fleeing?
         bool isFleeing() const;
 

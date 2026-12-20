@@ -20,6 +20,8 @@
 
 #include "../mwmechanics/spelllist.hpp"
 
+#include "cellref.hpp" // tes3mp addition
+
 namespace
 {
     struct Ref
@@ -570,6 +572,27 @@ namespace MWWorld
             readRefs(*it, refs, refIDs, keyIDs, readers);
         for (auto it = cells.extBegin(); it != cells.extEnd(); ++it)
             readRefs(*it, refs, refIDs, keyIDs, readers);
+
+        /*
+            Start of tes3mp addition
+
+            Every object of every content file has just been read, so note how many numbers each file uses
+        */
+        std::vector<unsigned int> highestIndices;
+        for (const Ref& ref : refs)
+        {
+            if (!ref.mRefNum.hasContentFile())
+                continue;
+            const std::size_t file = static_cast<std::size_t>(ref.mRefNum.mContentFile);
+            if (file >= highestIndices.size())
+                highestIndices.resize(file + 1, 0);
+            highestIndices[file] = std::max(highestIndices[file], ref.mRefNum.mIndex);
+        }
+        MWWorld::setNetworkRefNumRanges(highestIndices);
+        /*
+            End of tes3mp addition
+        */
+
         const auto lessByRefNum = [](const Ref& l, const Ref& r) { return l.mRefNum < r.mRefNum; };
         std::stable_sort(refs.begin(), refs.end(), lessByRefNum);
         const auto equalByRefNum = [](const Ref& l, const Ref& r) { return l.mRefNum == r.mRefNum; };

@@ -21,6 +21,8 @@
 */
 #include "../mwmp/Main.hpp"
 #include "../mwmp/LocalPlayer.hpp"
+#include "../mwmp/CrimeSync.hpp"
+#include "../mwmp/PlayerList.hpp"
 #include "../mwbase/windowmanager.hpp"
 /*
     End of tes3mp addition
@@ -101,6 +103,13 @@ namespace MWMechanics
                 Record that the player has not died since the last attempt to arrest them, and
                 close the player's inventory or open container and cancel any drag and drops
             */
+            if (mwmp::Main::isInitialized() && mwmp::PlayerList::isDedicatedPlayer(target))
+            {
+                // The arrest dialogue belongs on that player's screen
+                mwmp::CrimeSync::arrest(actor, target);
+                return true;
+            }
+
             if (mwmp::Main::isInitialized() && target == MWBase::Environment::get().getWorld()->getPlayerPtr())
             {
                 mwmp::Main::get().getLocalPlayer()->diedSinceArrestAttempt = false;

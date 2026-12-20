@@ -2,6 +2,7 @@
 #define OPENMW_PROCESSORPLAYERBOUNTY_HPP
 
 #include "../PlayerProcessor.hpp"
+#include "../../CrimeSync.hpp"
 
 namespace mwmp
 {
@@ -27,7 +28,12 @@ namespace mwmp
                 MWWorld::Ptr ptrPlayer =  static_cast<DedicatedPlayer *>(player)->getPtr();
                 MWMechanics::NpcStats *ptrNpcStats = &ptrPlayer.getClass().getNpcStats(ptrPlayer);
 
+                const int previousBounty = ptrNpcStats->getBounty();
                 ptrNpcStats->setBounty(player->npcStats.mBounty);
+
+                // They paid it, or went to jail
+                if (previousBounty > 0 && player->npcStats.mBounty <= 0)
+                    CrimeSync::forgive(ptrPlayer);
             }
         }
     };

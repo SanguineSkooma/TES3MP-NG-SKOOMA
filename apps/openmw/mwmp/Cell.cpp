@@ -14,6 +14,7 @@
 #include "LocalPlayer.hpp"
 #include "CellController.hpp"
 #include "MechanicsHelper.hpp"
+#include "CrimeSync.hpp"
 
 using namespace mwmp;
 
@@ -72,6 +73,8 @@ void Cell::updateLocal(bool forceUpdate)
             {
                 LOG_APPEND(TimedLog::LOG_VERBOSE, "- Deleting LocalActor %s which is no longer under our authority",
                     mapIndex.c_str(), getShortDescription().c_str());
+                // Whoever simulates the new cell goes on with this actor's fights
+                CrimeSync::handOver(actor->getPtr());
                 cellController->removeLocalActorRecord(mapIndex);
                 delete actor;
             }
@@ -482,6 +485,8 @@ void Cell::readCellChange(ActorList& actorList)
                 LOG_APPEND(TimedLog::LOG_VERBOSE, "- Deleting DedicatedActor %s which is no longer needed",
                     mapIndex.c_str(), getShortDescription().c_str());
                 cellController->removeDedicatedActorRecord(mapIndex);
+                if (cellController->hasLocalAuthority(dedicatedActor->cell))
+                    CrimeSync::takeOver(dedicatedActor->getPtr());
                 delete dedicatedActor;
             }
 
@@ -502,6 +507,8 @@ void Cell::initializeLocalActor(const MWWorld::Ptr& ptr)
     localActors[mapIndex] = actor;
 
     Main::get().getCellController()->setLocalActorRecord(mapIndex, getShortDescription());
+
+    CrimeSync::takeOver(ptr);
 
     LOG_APPEND(TimedLog::LOG_VERBOSE, "- Successfully initialized LocalActor %s in %s", mapIndex.c_str(), getShortDescription().c_str());
 }
@@ -571,6 +578,7 @@ void Cell::uninitializeLocalActors()
 {
     for (const auto &actor : localActors)
     {
+        CrimeSync::handOver(actor.second->getPtr());
         Main::get().getCellController()->removeLocalActorRecord(actor.first);
         delete actor.second;
     }
@@ -598,6 +606,12 @@ void Cell::uninitializeDedicatedActors()
     }
 
     dedicatedActors.clear();
+}
+
+void Cell::getLocalActorPtrs(std::vector<MWWorld::Ptr>& ptrs) const
+{
+    for (const auto& [index, actor] : localActors)
+        ptrs.push_back(actor->getPtr());
 }
 
 LocalActor *Cell::getLocalActor(std::string actorIndex)

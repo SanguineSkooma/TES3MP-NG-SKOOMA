@@ -2,6 +2,7 @@
 #define OPENMW_MWWORLD_CELLREF_H
 
 #include <string_view>
+#include <vector>
 
 #include <components/esm/esmbridge.hpp>
 #include <components/esm3/cellref.hpp>
@@ -15,6 +16,22 @@ namespace ESM
 
 namespace MWWorld
 {
+    /*
+        Start of tes3mp addition
+
+        A content file object's index is only unique within its own file, and many files number their objects from 1,
+        so packets identify it by its index counted through all content files instead. Files are counted in load
+        order, which is the same on every client, and the first file with objects (Morrowind.esm) keeps its own
+        numbers
+    */
+
+    /// @param highestIndices The highest object index used for every content file
+    void setNetworkRefNumRanges(const std::vector<unsigned int>& highestIndices);
+
+    unsigned int getNetworkRefNumIndex(ESM::RefNum refNum) noexcept;
+    /*
+        End of tes3mp addition
+    */
 
     /// \brief Encapsulated variant of ESM::CellRef with change tracking
     class CellRef
@@ -41,13 +58,6 @@ namespace MWWorld
         /*
             Start of tes3mp addition
 
-            Set the unique reference number index of a CellRef, needed to
-            make objects retain their uniqueIndex when they are updated
-            after their records are modified on the fly by the server
-        */
-        void setRefNum(unsigned int index);
-
-        /*
             Get and set the mMpNum (unique multiplayer reference number) of a CellRef
         */
         unsigned int getMpNum() const;
@@ -55,12 +65,12 @@ namespace MWWorld
 
         /*
             The refNum index used to identify this object on the network: objects from content files keep their
-            index, while objects created at runtime are identified by their mpNum and report 0, because their
+            number (see getNetworkRefNumIndex), while objects created at runtime are identified by their mpNum and report 0, because their
             RefNum is generated locally on each client
         */
         unsigned int getMpRefNumIndex() const
         {
-            return (getMpNum() == 0 && hasContentFile()) ? getRefNum().mIndex : 0;
+            return (getMpNum() == 0 && hasContentFile()) ? getNetworkRefNumIndex(getRefNum()) : 0;
         }
 
         /*

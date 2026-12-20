@@ -41,7 +41,8 @@ namespace mwmp
         void uninitializeDedicatedActors(ActorList& actorList);
         void uninitializeDedicatedActors();
 
-        virtual LocalActor *getLocalActor(std::string actorIndex);
+        virtual void getLocalActorPtrs(std::vector<MWWorld::Ptr>& ptrs) const;
+        LocalActor *getLocalActor(std::string actorIndex);
         virtual DedicatedActor *getDedicatedActor(std::string actorIndex);
 
         bool hasLocalAuthority();

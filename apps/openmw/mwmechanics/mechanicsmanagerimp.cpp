@@ -51,6 +51,7 @@
 #include "../mwmp/PlayerList.hpp"
 #include "../mwmp/MechanicsHelper.hpp"
 #include "../mwmp/NpcMemory.hpp"
+#include "../mwmp/CrimeSync.hpp"
 /*
     End of tes3mp addition
 */
@@ -1251,7 +1252,8 @@ namespace MWMechanics
 
         if (crimeSeen)
             reportCrime(player, victim, type, factionId, arg);
-        else if (type == OT_Assault && !victim.isEmpty())
+        // tes3mp change: a victim that another client simulates has decided what to do there
+        else if (type == OT_Assault && !victim.isEmpty() && !mwmp::CrimeSync::isRemoteActor(victim))
         {
             bool reported = false;
             if (victim.getClass().isClass(victim, "guard")
@@ -1475,7 +1477,11 @@ namespace MWMechanics
 
                 setCrimeId = true;
 
-                if (!observerStats.getAiSequence().isInPursuit())
+                // tes3mp addition: the client that simulates this guard makes them go after the player
+                if (mwmp::CrimeSync::isRemoteActor(actor))
+                    mwmp::CrimeSync::orderPursuit(
+                        actor, std::max(0, player.getClass().getNpcStats(player).getBounty() + (reported ? bounty : 0)));
+                else if (!observerStats.getAiSequence().isInPursuit(player)) // tes3mp change: this player
                 {
                     observerStats.getAiSequence().stack(AiPursue(player), actor);
                 }
@@ -1507,6 +1513,10 @@ namespace MWMechanics
                             = std::clamp(dispositionModifier, -currentDisposition, 100 - currentDisposition);
                         observerStats.modCrimeDispositionModifier(dispositionModifier);
                     }
+
+                    // tes3mp addition: the client that simulates this actor needs the new Fight rating too
+                    if (mwmp::CrimeSync::isRemoteActor(actor))
+                        mwmp::CrimeSync::orderCombat(actor, observerFightRating + static_cast<int>(fightTerm));
 
                     startCombat(actor, player, &playerFollowers);
                     observerStats.setHitAttemptActor(player.getCellRef().getRefNum());
@@ -1567,7 +1577,9 @@ namespace MWMechanics
             {
                 // Attacker is in combat with us, but we are not in combat with the attacker yet. Time to fight back.
                 // Note: accidental or collateral damage attacks are ignored.
-                if (!victim.getClass().getCreatureStats(victim).getAiSequence().isInPursuit())
+                // tes3mp change: a victim that another client simulates has decided what to do there
+                if (!victim.getClass().getCreatureStats(victim).getAiSequence().isInPursuit()
+                    && !mwmp::CrimeSync::isRemoteActor(victim))
                     startCombat(victim, player, &playerFollowers);
 
                 // Set the crime ID, which we will use to calm down participants
@@ -1593,12 +1605,26 @@ namespace MWMechanics
         */
         if (mwmp::Main::isInitialized() && mwmp::PlayerList::isDedicatedPlayer(target))
             return false;
+
+        // The client that simulates the target decides what it does about the attack
+        if (mwmp::CrimeSync::isRemoteActor(target))
+            return false;
         /*
             End of tes3mp addition
         */
 
         if (canCommitCrimeAgainst(target, attacker))
-            commitCrime(attacker, target, MWBase::MechanicsManager::OT_Assault);
+        {
+            // tes3mp addition: another client's player answers for their crimes on that client
+            if (mwmp::Main::isInitialized() && mwmp::PlayerList::isDedicatedPlayer(attacker))
+                mwmp::CrimeSync::attacked(target, attacker);
+            else
+            {
+                commitCrime(attacker, target, MWBase::MechanicsManager::OT_Assault);
+                if (attacker == player)
+                    mwmp::CrimeSync::markCrimeVictim(target);
+            }
+        }
 
         MWMechanics::CreatureStats& statsTarget = target.getClass().getCreatureStats(target);
         AiSequence& seq = statsTarget.getAiSequence();
@@ -1619,7 +1645,8 @@ namespace MWMechanics
         {
             // Attacker is in combat with us, but we are not in combat with the attacker yet. Time to fight back.
             // Note: accidental or collateral damage attacks are ignored.
-            if (!target.getClass().getCreatureStats(target).getAiSequence().isInPursuit())
+            // tes3mp change: a guard that is going to arrest one player still fights back against another
+            if (!seq.isInPursuit(attacker))
             {
                 // If an actor has OnPCHitMe declared in his script, his Fight = 0 and the attacker is player,
                 // he will attack the player only if we will force him (e.g. via StartCombat console command)
@@ -1656,9 +1683,22 @@ namespace MWMechanics
         const MWWorld::Class& cls = target.getClass();
         const MWMechanics::CreatureStats& stats = cls.getCreatureStats(target);
         const MWMechanics::AiSequence& seq = stats.getAiSequence();
-        return cls.isNpc() && !attacker.isEmpty() && !isAggressive(target, attacker) && !seq.isEngagedWithActor()
-            && !stats.getAiSequence().isInPursuit() && !cls.getNpcStats(target).isWerewolf()
+        /*
+            Start of tes3mp change (major)
+
+            Whoever joins in on an attack that was a crime commits one too, even though the victim is fighting already.
+            A guard that is going to arrest one player can be assaulted by another
+        */
+        if (!cls.isNpc() || attacker.isEmpty())
+            return false;
+        const bool joinsCrime = mwmp::CrimeSync::isCrimeVictim(target) && !seq.isInCombat(attacker);
+        if (!joinsCrime && (isAggressive(target, attacker) || seq.isEngagedWithActor()))
+            return false;
+        return !seq.isInPursuit(attacker) && !cls.getNpcStats(target).isWerewolf()
             && stats.getMagicEffects().getOrDefault(ESM::MagicEffect::Vampirism).getMagnitude() <= 0;
+        /*
+            End of tes3mp change (major)
+        */
     }
 
     void MechanicsManager::actorKilled(const MWWorld::Ptr& victim, const MWWorld::Ptr& attacker)
@@ -1671,6 +1711,25 @@ namespace MWMechanics
 
         if (!victim.getClass().isNpc())
             return; // TODO: implement animal rights
+
+        /*
+            Start of tes3mp addition
+
+            The client that simulates the victim reports the murder, and the murderer's client gives the bounty
+        */
+        if (mwmp::CrimeSync::isRemoteActor(victim))
+            return;
+        // Players killing each other isn't a crime
+        if (mwmp::Main::isInitialized() && (victim == getPlayer() || mwmp::PlayerList::isDedicatedPlayer(victim)))
+            return;
+        if (mwmp::Main::isInitialized() && mwmp::PlayerList::isDedicatedPlayer(attacker))
+        {
+            mwmp::CrimeSync::killed(victim, attacker, canCommitCrimeAgainst(victim, attacker));
+            return;
+        }
+        /*
+            End of tes3mp addition
+        */
 
         const MWMechanics::NpcStats& victimStats = victim.getClass().getNpcStats(victim);
         const MWWorld::Ptr& player = getPlayer();
@@ -1787,6 +1846,22 @@ namespace MWMechanics
             return;
         }
 
+        /*
+            Start of tes3mp addition
+
+            The client that simulates this actor has to start the fight
+        */
+        if (target == getPlayer() && mwmp::CrimeSync::isRemoteActor(ptr))
+        {
+            mwmp::CrimeSync::orderCombat(ptr);
+            if (ptr.getClass().isClass(ptr, "Guard"))
+                guardsJoinCombat(target);
+            return;
+        }
+        /*
+            End of tes3mp addition
+        */
+
         const bool inCombat = stats.getAiSequence().isInCombat();
         bool shout = !inCombat;
         if (inCombat)
@@ -1813,38 +1888,71 @@ namespace MWMechanics
             }
         }
         stats.getAiSequence().stack(MWMechanics::AiCombat(target), ptr);
-        if (target == getPlayer())
+        /*
+            Start of tes3mp change (major)
+
+            Guards help each other against every player, not only this client's, and the ones that other clients
+            simulate do too
+        */
+        if (target == getPlayer() || (mwmp::Main::isInitialized() && mwmp::PlayerList::isDedicatedPlayer(target)))
         {
             // if guard starts combat with player, guards pursuing player should do the same
             if (ptr.getClass().isClass(ptr, "Guard"))
             {
-                const ESM::RefNum playerNum = target.getCellRef().getRefNum();
                 // Stops guard from ending combat if player is unreachable
-                stats.setHitAttemptActor(playerNum);
-                for (const Actor& actor : mActors)
-                {
-                    if (actor.isInvalid())
-                        continue;
-                    if (actor.getPtr().getClass().isClass(actor.getPtr(), "Guard"))
-                    {
-                        MWMechanics::AiSequence& aiSeq
-                            = actor.getPtr().getClass().getCreatureStats(actor.getPtr()).getAiSequence();
-                        if (aiSeq.getTypeId() == MWMechanics::AiPackageTypeId::Pursue)
-                        {
-                            aiSeq.stopPursuit();
-                            aiSeq.stack(MWMechanics::AiCombat(target), ptr);
-                            // Stops guard from ending combat if player is unreachable
-                            actor.getPtr().getClass().getCreatureStats(actor.getPtr()).setHitAttemptActor(playerNum);
-                        }
-                    }
-                }
+                stats.setHitAttemptActor(target.getCellRef().getRefNum());
+                guardsJoinCombat(target);
+                if (target != getPlayer())
+                    mwmp::CrimeSync::guardAttacks(target);
             }
         }
+        /*
+            End of tes3mp change (major)
+        */
 
         // Must be done after the target is set up, so that CreatureTargetted dialogue filter works properly
         if (shout)
             MWBase::Environment::get().getDialogueManager()->say(ptr, ESM::RefId::stringRefId("attack"));
     }
+
+    /*
+        Start of tes3mp addition
+    */
+    void MechanicsManager::guardsJoinCombat(const MWWorld::Ptr& target)
+    {
+        const ESM::RefNum targetNum = target.getCellRef().getRefNum();
+        for (const Actor& actor : mActors)
+        {
+            if (actor.isInvalid())
+                continue;
+            const MWWorld::Ptr guard = actor.getPtr();
+            if (!guard.getClass().isClass(guard, "Guard"))
+                continue;
+            CreatureStats& stats = guard.getClass().getCreatureStats(guard);
+            if (stats.isDead())
+                continue;
+
+            if (mwmp::CrimeSync::isRemoteActor(guard))
+            {
+                // Told to arrest this client's player earlier
+                if (target == getPlayer() && stats.isAlarmed() && guard.getClass().getNpcStats(guard).getCrimeId() != -1)
+                    mwmp::CrimeSync::orderCombat(guard);
+                continue;
+            }
+
+            AiSequence& sequence = stats.getAiSequence();
+            if (!sequence.isInPursuit(target))
+                continue;
+            sequence.stopPursuit(target);
+            if (!sequence.isInCombat(target))
+                sequence.stack(AiCombat(target), guard);
+            // Stops guard from ending combat if player is unreachable
+            stats.setHitAttemptActor(targetNum);
+        }
+    }
+    /*
+        End of tes3mp addition
+    */
 
     void MechanicsManager::stopCombat(const MWWorld::Ptr& actor)
     {

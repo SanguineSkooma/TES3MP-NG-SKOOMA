@@ -1188,7 +1188,8 @@ namespace MWWorld
             if (mpNum != 0)
                 matches = cellRef.getMpNum() == mpNum;
             else
-                matches = cellRef.getMpNum() == 0 && cellRef.hasContentFile() && cellRef.getRefNum().mIndex == refNum;
+                matches = cellRef.getMpNum() == 0 && cellRef.hasContentFile()
+                    && getNetworkRefNumIndex(cellRef.getRefNum()) == refNum;
 
             if (!matches || (actorsOnly && !ptr.getClass().isActor()))
                 return true;

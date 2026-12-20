@@ -1,6 +1,8 @@
 #include "cellref.hpp"
 
 #include <cassert>
+#include <cstdint>
+#include <limits>
 
 #include <components/debug/debuglog.hpp>
 #include <components/esm/refid.hpp>
@@ -15,6 +17,45 @@
 
 namespace MWWorld
 {
+    /*
+        Start of tes3mp addition
+    */
+    namespace
+    {
+        // The number of indices used by all the content files before each one
+        std::vector<unsigned int> sNetworkRefNumBases;
+    }
+
+    void setNetworkRefNumRanges(const std::vector<unsigned int>& highestIndices)
+    {
+        sNetworkRefNumBases.clear();
+        sNetworkRefNumBases.reserve(highestIndices.size());
+
+        std::uint64_t base = 0;
+        for (const unsigned int highest : highestIndices)
+        {
+            sNetworkRefNumBases.push_back(static_cast<unsigned int>(base));
+            if (highest > 0)
+                base += static_cast<std::uint64_t>(highest) + 1;
+        }
+
+        Log(Debug::Info) << "Multiplayer object numbers: " << base << " for " << highestIndices.size()
+                         << " content files";
+        if (base > std::numeric_limits<std::int32_t>::max())
+            Log(Debug::Error) << "These content files use too many object numbers: some objects will be mixed up";
+    }
+
+    unsigned int getNetworkRefNumIndex(ESM::RefNum refNum) noexcept
+    {
+        const std::size_t file = static_cast<std::size_t>(refNum.mContentFile);
+        if (refNum.mContentFile < 0 || file >= sNetworkRefNumBases.size())
+            return refNum.mIndex;
+        return sNetworkRefNumBases[file] + refNum.mIndex;
+    }
+    /*
+        End of tes3mp addition
+    */
+
     CellRef::CellRef(const ESM::CellRef& ref)
         : mCellRef(ESM::ReferenceVariant(ref))
     {
@@ -82,13 +123,6 @@ namespace MWWorld
         Multiplayer-only accessors; ESM4 references are never synchronized, so they only
         report the default values
     */
-    void CellRef::setRefNum(unsigned int index)
-    {
-        ESM::RefNum refNum = getRefNum();
-        refNum.mIndex = index;
-        setRefNum(refNum);
-    }
-
     unsigned int CellRef::getMpNum() const
     {
         if (const ESM::CellRef* ref = std::get_if<ESM::CellRef>(&mCellRef.mVariant))
