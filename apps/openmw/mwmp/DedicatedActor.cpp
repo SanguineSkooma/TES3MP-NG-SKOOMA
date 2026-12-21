@@ -167,7 +167,7 @@ void DedicatedActor::setStatsDynamic()
     }
 }
 
-void DedicatedActor::setEquipment()
+void DedicatedActor::setEquipment(bool silent)
 {
     if (!ptr.getClass().hasInventoryStore(ptr))
         return;
@@ -175,34 +175,30 @@ void DedicatedActor::setEquipment()
     MWWorld::InventoryStore& invStore = ptr.getClass().getInventoryStore(ptr);
     const bool isDead = ptr.getClass().getCreatureStats(ptr).isDead();
 
+    // Take off everything that isn't worn anymore first, so that it can be used for another slot
     for (int slot = 0; slot < MWWorld::InventoryStore::Slots; ++slot)
     {
-        int count = equipmentItems[slot].count;
-
         // If we've somehow received a corrupted item with a count lower than 0, ignore it
-        if (count < 0) continue;
-
-        MWWorld::ContainerStoreIterator it = invStore.getSlot(slot);
-
-        const std::string &packetRefId = equipmentItems[slot].refId;
-        int packetCharge = equipmentItems[slot].charge;
-        std::string storeRefId = "";
-        bool equal = false;
-
-        if (it != invStore.end())
-        {
-            storeRefId = it->getCellRef().getRefId().serializeText();
-
-            if (!Misc::StringUtils::ciEqual(storeRefId, packetRefId)) // if other item equiped
-                invStore.unequipSlot(slot);
-            else
-                equal = true;
-        }
-
-        if (packetRefId.empty() || equal)
+        if (equipmentItems[slot].count < 0)
             continue;
 
-        if (!hasItem(packetRefId, packetCharge))
+        const MWWorld::ContainerStoreIterator it = invStore.getSlot(slot);
+        if (it != invStore.end() && !Utils::refIdEquals(it->getCellRef().getRefId(), equipmentItems[slot].refId))
+            invStore.unequipSlot(slot);
+    }
+
+    for (int slot = 0; slot < MWWorld::InventoryStore::Slots; ++slot)
+    {
+        const int count = equipmentItems[slot].count;
+        const std::string& packetRefId = equipmentItems[slot].refId;
+        const int packetCharge = equipmentItems[slot].charge;
+
+        if (count < 0 || packetRefId.empty() || invStore.getSlot(slot) != invStore.end())
+            continue;
+
+        MWWorld::ContainerStoreIterator item = findItem(packetRefId, packetCharge);
+
+        if (item == invStore.end())
         {
             // A corpse's items are container contents. The authority's equipment can be older than what was looted
             // here: adding the item back let players loot it again
@@ -212,11 +208,20 @@ void DedicatedActor::setEquipment()
                     packetRefId.c_str(), ptr.getCellRef().getRefId().serializeText().c_str());
                 continue;
             }
-            ptr.getClass().getContainerStore(ptr).add(Utils::toRefId(packetRefId), count, false);
+
+            // A record another client's Lua created that hasn't reached this client
+            if (MWBase::Environment::get().getWorld()->getStore().find(Utils::toRefId(packetRefId)) == 0)
+            {
+                LOG_MESSAGE_SIMPLE(TimedLog::LOG_WARN, "%s wears %s, which has no record here",
+                    ptr.getCellRef().getRefId().serializeText().c_str(), packetRefId.c_str());
+                continue;
+            }
+
+            item = ptr.getClass().getContainerStore(ptr).add(Utils::toRefId(packetRefId), std::max(count, 1), false);
         }
 
         // Equip items silently if this is the first time equipment is being set for this character
-        equipItem(packetRefId, packetCharge, !hasReceivedInitialEquipment);
+        equipItem(slot, item, packetCharge, silent || !hasReceivedInitialEquipment);
     }
 
     hasReceivedInitialEquipment = true;
@@ -391,28 +396,46 @@ void DedicatedActor::playSound()
     }
 }
 
-bool DedicatedActor::hasItem(std::string itemId, int charge)
+/*
+    tes3mp change (major): the same item with another condition will do. Armor wears down in fights on the client that
+    simulates the actor, and that isn't part of the contents sent here: looking only for an item in the same condition
+    found nothing, so the actor stayed naked and got another copy of the item each time
+*/
+MWWorld::ContainerStoreIterator DedicatedActor::findItem(const std::string& itemId, int charge)
 {
-    for (const auto &itemPtr : ptr.getClass().getInventoryStore(ptr))
+    MWWorld::InventoryStore& invStore = ptr.getClass().getInventoryStore(ptr);
+    MWWorld::ContainerStoreIterator similar = invStore.end();
+
+    for (auto it = invStore.begin(); it != invStore.end(); ++it)
     {
-        if ((Utils::refIdEquals(itemPtr.getCellRef().getRefId(), itemId)) && itemPtr.getCellRef().getCharge() == charge)
-            return true;
+        if (!Utils::refIdEquals(it->getCellRef().getRefId(), itemId) || invStore.isEquipped(*it))
+            continue;
+        if (it->getCellRef().getCharge() == charge)
+            return it;
+        if (similar == invStore.end())
+            similar = it;
     }
 
-    return false;
+    return similar;
 }
 
-void DedicatedActor::equipItem(std::string itemId, int charge, bool noSound)
+void DedicatedActor::equipItem(int slot, const MWWorld::ContainerStoreIterator& item, int charge, bool noSound)
 {
-    for (const auto &itemPtr : ptr.getClass().getInventoryStore(ptr))
-    {
-        if ((Utils::refIdEquals(itemPtr.getCellRef().getRefId(), itemId)) && itemPtr.getCellRef().getCharge() == charge)
-        {
-            std::shared_ptr<MWWorld::Action> action = itemPtr.getClass().use(itemPtr);
-            action->execute(ptr, noSound);
-            break;
-        }
-    }
+    MWWorld::InventoryStore& invStore = ptr.getClass().getInventoryStore(ptr);
+
+    const std::vector<int> slots = item->getClass().getEquipmentSlots(*item).first;
+    if (std::find(slots.begin(), slots.end(), slot) == slots.end())
+        return;
+
+    // The simulating client has decided that the actor can wear this, and where
+    invStore.equip(slot, item);
+
+    if (item->getClass().hasItemHealth(*item) && item->getCellRef().getCharge() != charge)
+        item->getCellRef().setCharge(charge);
+
+    if (!noSound)
+        MWBase::Environment::get().getSoundManager()->playSound3D(
+            ptr, item->getClass().getUpSoundId(*item), 1.0f, 1.0f);
 }
 
 void DedicatedActor::addSpellsActive()

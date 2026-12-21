@@ -650,6 +650,35 @@ namespace mwmp
         sequence.stopPursuit();
     }
 
+    bool CrimeSync::isRemoteActorFighting(const MWWorld::Ptr& actor, const MWWorld::Ptr& target)
+    {
+        if (sKnownFights.empty())
+            return false;
+        const auto it = sKnownFights.find(toNetObject(actor).toString());
+        // Fights are repeated every few seconds while they last
+        if (it == sKnownFights.end()
+            || std::chrono::steady_clock::now() - it->second.mTime
+                > std::chrono::seconds(static_cast<int>(sFightsRepeat * 3)))
+            return false;
+
+        const NetObjectId targetId = toNetObject(target);
+        std::istringstream data(it->second.mData);
+        int fight = 0;
+        int alarmed = 0;
+        int crimeVictim = 0;
+        if (!(data >> fight >> alarmed >> crimeVictim))
+            return false;
+        int pursuit = 0;
+        int aboutCrime = 0;
+        NetObjectId id;
+        while (data >> pursuit >> aboutCrime && read(data, id))
+        {
+            if (id == targetId)
+                return true;
+        }
+        return false;
+    }
+
     void CrimeSync::takeOver(const MWWorld::Ptr& actor)
     {
         if (sKnownFights.empty())

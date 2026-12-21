@@ -4,6 +4,7 @@
 #include <components/openmw-mp/Base/BaseActor.hpp>
 #include "../mwmechanics/aisequence.hpp"
 #include "../mwworld/manualref.hpp"
+#include "../mwworld/containerstore.hpp"
 
 namespace mwmp
 {
@@ -21,13 +22,15 @@ namespace mwmp
         void setPosition();
         void setAnimFlags();
         void setStatsDynamic();
-        void setEquipment();
+        void setEquipment(bool silent = false);
+        bool hasReceivedEquipment() const { return hasReceivedInitialEquipment; }
         void setAi();
         void playAnimation();
         void playSound();
 
-        bool hasItem(std::string itemId, int charge);
-        void equipItem(std::string itemId, int charge, bool noSound = false);
+        // An item with this id that isn't worn, preferably in this condition
+        MWWorld::ContainerStoreIterator findItem(const std::string& itemId, int charge);
+        void equipItem(int slot, const MWWorld::ContainerStoreIterator& item, int charge, bool noSound = false);
 
         void addSpellsActive();
         void removeSpellsActive();

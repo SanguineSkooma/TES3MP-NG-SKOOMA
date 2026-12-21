@@ -72,7 +72,9 @@ void CellController::updateLocal(bool forceUpdate)
             if (mpCell->shouldInitializeActors == true)
             {
                 mpCell->shouldInitializeActors = false;
-                mpCell->initializeLocalActors();
+                // The authority can have changed since this was asked for
+                if (mpCell->hasLocalAuthority())
+                    mpCell->initializeLocalActors();
             }
         }
     }

@@ -410,7 +410,8 @@ namespace MWMechanics
 
     void MechanicsManager::rest(double hours, bool sleep)
     {
-        if (sleep)
+        // tes3mp change (major): the world doesn't rest along with one player, see Actors::rest
+        if (sleep && !mwmp::Main::isInitialized())
             MWBase::Environment::get().getWorld()->rest(hours);
 
         mActors.rest(hours, sleep);

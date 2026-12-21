@@ -946,7 +946,15 @@ namespace MWMechanics
 
         if (mPtr == getPlayer())
         {
-            mwmp::Main::get().getLocalPlayer()->sendDeath(mDeathState);
+            /*
+                The switch to third person above restarts the animation, which comes through here again: that is
+                still the same death. Sending it twice made the server announce a second death, with no killer
+            */
+            mwmp::LocalPlayer* localPlayer = mwmp::Main::get().getLocalPlayer();
+            if (localPlayer->hasSentDeath)
+                mDeathState = static_cast<CharacterState>(localPlayer->deathState);
+            else
+                localPlayer->sendDeath(mDeathState);
         }
         else if (!mPtr.getClass().getCreatureStats(mPtr).isDeathAnimationFinished()
             && mwmp::Main::get().getCellController()->isLocalActor(mPtr))

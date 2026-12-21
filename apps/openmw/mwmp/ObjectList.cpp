@@ -337,6 +337,20 @@ void ObjectList::editContainers(MWWorld::CellStore* cellStore)
                 invStore.autoEquip();
                 mwmp::Main::get().getCellController()->getLocalActor(ptrFound)->updateEquipment(true, true);
             }
+            /*
+                tes3mp addition: clearing the contents took off everything an actor simulated by another client was
+                wearing, and their equipment is only sent again when it changes
+            */
+            else if (action == BaseObjectList::SET && hasActorEquipment)
+            {
+                CellController* cellController = mwmp::Main::get().getCellController();
+                if (cellController->isDedicatedActor(ptrFound)
+                    && cellController->getDedicatedActor(ptrFound)->hasReceivedEquipment())
+                    cellController->getDedicatedActor(ptrFound)->setEquipment(true);
+                // Nothing is known about what they wear yet, so dress them until it is
+                else if (!ptrFound.getClass().getCreatureStats(ptrFound).isDead())
+                    ptrFound.getClass().getInventoryStore(ptrFound).autoEquip();
+            }
 
             // If this container can be harvested, disable and then enable it again to refresh its animation
             if (ptrFound.getClass().canBeHarvested(ptrFound))
@@ -657,6 +671,16 @@ void ObjectList::spawnObjects(MWWorld::CellStore* cellStore)
         else
             LOG_APPEND(TimedLog::LOG_VERBOSE, "-- Actor already existed!");
     }
+
+    /*
+        tes3mp addition: whoever has the authority over a cell simulates the actors spawned there too. Creatures and
+        guards from leveled lists get their mpNums after the first visitor has received the authority, and without a
+        LocalActor nobody sent their movement, health or equipment: every client ran its own version of them
+    */
+    CellController* cellController = Main::get().getCellController();
+    const ESM::Cell& spawnCell = cellStore->getCell()->getEsm3();
+    if (cellController->hasLocalAuthority(spawnCell))
+        cellController->getCell(spawnCell)->shouldInitializeActors = true;
 }
 
 void ObjectList::deleteObjects(MWWorld::CellStore* cellStore)

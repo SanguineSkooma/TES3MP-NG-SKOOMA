@@ -2144,10 +2144,39 @@ namespace MWMechanics
         const osg::Vec3f playerPos = player.getRefData().getPosition().asVec3();
         const int actorsProcessingRange = Settings::game().mActorsProcessingRange;
 
+        /*
+            Start of tes3mp addition
+
+            Time doesn't pass for anyone else when a player rests in multiplayer. Only the player and the companions
+            that this client simulates rest: everyone nearby used to be healed, even those fighting another player,
+            lost their spell effects, and was moved along their AI's path, which the other clients never heard about
+        */
+        const bool isMultiplayer = mwmp::Main::isInitialized();
+        std::set<MWWorld::Ptr> companions;
+        if (isMultiplayer)
+            getActorsFollowing(player, companions);
+        /*
+            End of tes3mp addition
+        */
+
         for (const Actor& actor : mActors)
         {
             if (actor.isInvalid())
                 continue;
+            /*
+                Start of tes3mp addition
+            */
+            if (isMultiplayer && actor.getPtr() != player)
+            {
+                if (!companions.contains(actor.getPtr()) || MechanicsHelper::isNetworkDriven(actor.getPtr()))
+                    continue;
+                // Otherwise done by World::rest
+                if (sleep)
+                    restoreDynamicStats(actor.getPtr(), hours, sleep);
+            }
+            /*
+                End of tes3mp addition
+            */
             if (actor.getPtr().getClass().getCreatureStats(actor.getPtr()).isDead())
             {
                 adjustMagicEffects(actor.getPtr(), duration);
@@ -2175,7 +2204,9 @@ namespace MWMechanics
             }
         }
 
-        fastForwardAi();
+        // tes3mp change (major)
+        if (!isMultiplayer)
+            fastForwardAi();
     }
 
     void Actors::updateSneaking(CharacterController* ctrl, float duration)
@@ -2592,7 +2623,19 @@ namespace MWMechanics
 
             const bool isFollower = followers.find(neighbor) != followers.end();
 
-            if (stats.getAiSequence().isInCombat(actor)
+            /*
+                Start of tes3mp change (major)
+
+                The AI of actors simulated by another client doesn't run here, so fights in their AI sequence never
+                end and others are missing. Go by what their client says
+            */
+            const bool isFighting = MechanicsHelper::isNetworkDriven(neighbor)
+                ? mwmp::CrimeSync::isRemoteActorFighting(neighbor, actor)
+                : stats.getAiSequence().isInCombat(actor);
+            if (isFighting
+                /*
+                    End of tes3mp change (major)
+                */
                 || (MWBase::Environment::get().getMechanicsManager()->isAggressive(neighbor, actor) && !isFollower))
                 list.push_back(neighbor);
         }

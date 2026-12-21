@@ -110,6 +110,9 @@ void LocalPlayer::update()
     static float updateTimer = 0;
     const float timeoutSec = 0.015;
 
+    if (hasSentDeath && !getPlayerPtr().getClass().getCreatureStats(getPlayerPtr()).isDead())
+        hasSentDeath = false;
+
     if ((updateTimer += MWBase::Environment::get().getFrameDuration()) >= timeoutSec)
     {
         updateTimer = 0;
@@ -1474,6 +1477,7 @@ void LocalPlayer::sendDeath(char newDeathState)
         killer = MechanicsHelper::getTarget(getPlayerPtr());
 
     deathState = newDeathState;
+    hasSentDeath = true;
 
     LOG_MESSAGE_SIMPLE(TimedLog::LOG_INFO, "Sending ID_PLAYER_DEATH about myself to server\n- deathState: %d", deathState);
     getNetworking()->getPlayerPacket(ID_PLAYER_DEATH)->setPlayer(this);

@@ -498,6 +498,9 @@ void Cell::readCellChange(ActorList& actorList)
 void Cell::initializeLocalActor(const MWWorld::Ptr& ptr)
 {
     std::string mapIndex = Main::get().getCellController()->generateMapIndex(ptr);
+    // tes3mp addition: enabling an actor that is already a LocalActor must not replace it
+    if (localActors.count(mapIndex) > 0)
+        return;
     LOG_APPEND(TimedLog::LOG_VERBOSE, "- Initializing LocalActor %s in %s", mapIndex.c_str(), getShortDescription().c_str());
 
     LocalActor *actor = new LocalActor();

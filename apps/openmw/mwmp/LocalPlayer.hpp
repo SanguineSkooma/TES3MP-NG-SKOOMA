@@ -28,6 +28,7 @@ namespace mwmp
         bool isReceivingQuickKeys;
         bool isPlayingAnimation;
         bool diedSinceArrestAttempt;
+        bool hasSentDeath = false; // whether the server knows about the current death
         unsigned int lastEnchantmentQuantity;
 
         void update();

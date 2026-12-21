@@ -26,6 +26,9 @@ namespace mwmp
         // Whether another client runs the AI of this actor
         bool isRemoteActor(const MWWorld::Ptr& ptr);
 
+        // Whether the client that simulates this actor says that it fights or pursues the target
+        bool isRemoteActorFighting(const MWWorld::Ptr& actor, const MWWorld::Ptr& target);
+
         // On the victim's client, about another client's player
         void attacked(const MWWorld::Ptr& victim, const MWWorld::Ptr& criminal);
         void killed(const MWWorld::Ptr& victim, const MWWorld::Ptr& criminal, bool canCommit);
