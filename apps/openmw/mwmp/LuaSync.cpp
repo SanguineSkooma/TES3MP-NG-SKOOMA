@@ -616,6 +616,32 @@ void LuaSync::onRecordCreated(const ESM::RefId& id, const std::string& contentHa
     message.key = contentHash;
     message.data = std::move(data);
     queue(std::move(message));
+    mHasOutgoingRecords = true;
+}
+
+void LuaSync::flushRecords()
+{
+    if (!mHasOutgoingRecords.exchange(false))
+        return;
+
+    std::vector<LuaMessage> records;
+    {
+        std::lock_guard lock(mMutex);
+        const auto isOther = [](const LuaMessage& message) { return message.kind != LuaMessage::RECORD; };
+        const auto first = std::stable_partition(mOutgoing.begin(), mOutgoing.end(), isOther);
+        records.assign(std::make_move_iterator(first), std::make_move_iterator(mOutgoing.end()));
+        mOutgoing.erase(first, mOutgoing.end());
+    }
+    if (records.empty())
+        return;
+
+    // This can be called while received messages are being handled, which are in the same place
+    Worldstate* worldstate = Main::get().getNetworking()->getWorldstate();
+    records.swap(worldstate->luaMessages);
+    WorldstatePacket* packet = Main::get().getNetworking()->getWorldstatePacket(ID_LUA_MESSAGE);
+    packet->setWorldstate(worldstate);
+    packet->Send();
+    records.swap(worldstate->luaMessages);
 }
 
 bool LuaSync::isLocalOnlyRecordId(const ESM::RefId& id)

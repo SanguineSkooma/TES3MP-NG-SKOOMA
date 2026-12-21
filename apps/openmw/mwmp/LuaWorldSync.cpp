@@ -331,12 +331,17 @@ LuaWorldSync::ItemData LuaWorldSync::captureItemData(const MWWorld::Ptr& item)
     data.mCharge = item.getCellRef().getCharge();
     data.mEnchantmentCharge = item.getCellRef().getEnchantmentCharge();
     data.mSoul = item.getCellRef().getSoul();
+    data.mInContainer = item.getContainerStore() != nullptr;
     return data;
 }
 
 void LuaWorldSync::itemDataChanged(const MWWorld::Ptr& item, const ItemData& before)
 {
     if (!isActive() || item.isEmpty() || item.getContainerStore() == nullptr)
+        return;
+    // A new item that was put into this container after the change was sent with its new data. Sending the change as
+    // well left a second copy in the container, because the server has none with the old data to remove
+    if (!before.mInContainer)
         return;
     const ItemData after = captureItemData(item);
     if (after.mCharge == before.mCharge && after.mEnchantmentCharge == before.mEnchantmentCharge

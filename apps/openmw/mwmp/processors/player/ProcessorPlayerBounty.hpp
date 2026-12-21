@@ -3,6 +3,11 @@
 
 #include "../PlayerProcessor.hpp"
 #include "../../CrimeSync.hpp"
+#include "../../../mwbase/environment.hpp"
+#include "../../../mwbase/world.hpp"
+#include "../../../mwmechanics/npcstats.hpp"
+#include "../../../mwworld/class.hpp"
+#include "../../../mwworld/player.hpp"
 
 namespace mwmp
 {
@@ -21,7 +26,18 @@ namespace mwmp
                 if (isRequest())
                     static_cast<LocalPlayer *>(player)->updateBounty(true);
                 else
+                {
+                    MWWorld::Ptr ptrPlayer = MWBase::Environment::get().getWorld()->getPlayerPtr();
+                    const int previousBounty = ptrPlayer.getClass().getNpcStats(ptrPlayer).getBounty();
                     static_cast<LocalPlayer *>(player)->setBounty();
+
+                    // The server has cleared it, for example after dying: the crimes are settled, as if it was paid
+                    if (previousBounty > 0 && player->npcStats.mBounty <= 0)
+                    {
+                        MWBase::Environment::get().getWorld()->getPlayer().recordCrimeId();
+                        CrimeSync::forgive(ptrPlayer);
+                    }
+                }
             }
             else if (player != 0)
             {

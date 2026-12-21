@@ -58,6 +58,7 @@
 #include "processors/ActorProcessor.hpp"
 #include "processors/WorldstateProcessor.hpp"
 #include "GUIController.hpp"
+#include "LuaSync.hpp"
 #include "CellController.hpp"
 
 using namespace mwmp;
@@ -574,16 +575,20 @@ SystemPacket *Networking::getSystemPacket(RakNet::MessageID id)
 
 PlayerPacket *Networking::getPlayerPacket(RakNet::MessageID id)
 {
+    // tes3mp addition: other players can only use items and objects whose records they already have
+    LuaSync::get().flushRecords();
     return playerPacketController.GetPacket(id);
 }
 
 ActorPacket *Networking::getActorPacket(RakNet::MessageID id)
 {
+    LuaSync::get().flushRecords();
     return actorPacketController.GetPacket(id);
 }
 
 ObjectPacket *Networking::getObjectPacket(RakNet::MessageID id)
 {
+    LuaSync::get().flushRecords();
     return objectPacketController.GetPacket(id);
 }
 

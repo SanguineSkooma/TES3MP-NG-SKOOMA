@@ -1,6 +1,7 @@
 #ifndef OPENMW_MWMP_LUASYNC_HPP
 #define OPENMW_MWMP_LUASYNC_HPP
 
+#include <atomic>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -86,6 +87,8 @@ namespace mwmp
         bool sharesRecords() const;
         std::optional<ESM::RefId> findSharedRecord(const std::string& contentHash) const;
         void onRecordCreated(const ESM::RefId& id, const std::string& contentHash, std::string data);
+        // Sends the records that wait for the next update() now, called before any packet that could mention them
+        void flushRecords();
         // Whether a record id only exists on this client: a generated id that isn't a shared Lua record
         static bool isLocalOnlyRecordId(const ESM::RefId& id);
         static bool isLocalOnlyRecordId(std::string_view id);
@@ -131,6 +134,7 @@ namespace mwmp
         std::mutex mMutex; // guards mIncoming and mOutgoing
         std::vector<LuaMessage> mIncoming;
         std::vector<LuaMessage> mOutgoing;
+        std::atomic<bool> mHasOutgoingRecords = false; // see flushRecords
         std::string mPendingAuthorityState;
         bool mHasPendingAuthorityState = false;
         float mStateSaveTimer = 0.f;

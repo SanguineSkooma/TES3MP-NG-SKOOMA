@@ -222,6 +222,7 @@ void ObjectList::editContainers(MWWorld::CellStore* cellStore)
             bool isLocalDrag = isLocalEvent && containerSubAction == BaseObjectList::DRAG;
             bool isLocalTakeAll = isLocalEvent && containerSubAction == BaseObjectList::TAKE_ALL;
             std::string takeAllSound = "";
+            bool hasRemovedWornItem = false; // tes3mp addition
 
             MWWorld::Ptr ownerPtr = ptrFound.getClass().isActor() ? ptrFound : MWBase::Environment::get().getWorld()->getPlayerPtr();
 
@@ -296,7 +297,10 @@ void ObjectList::editContainers(MWWorld::CellStore* cellStore)
                                     */
                                     const int unequipCount = std::min(containerItem.actionCount, itemPtr.getCellRef().getCount());
                                     if (unequipCount > 0 && invStore.isEquipped(itemPtr))
+                                    {
                                         invStore.unequipItemQuantity(itemPtr, unequipCount);
+                                        hasRemovedWornItem = true;
+                                    }
                                 }
 
                                 bool isDragResolved = false;
@@ -330,7 +334,11 @@ void ObjectList::editContainers(MWWorld::CellStore* cellStore)
 
             // Was this a SET or ADD action on an actor's container, and are we the authority
             // over the actor? If so, autoequip the actor
-            if ((action == BaseObjectList::ADD || action == BaseObjectList::SET) && hasActorEquipment &&
+            // tes3mp change (minor): also if something they wore was taken, as OpenMW does. A mod that replaces what an
+            // actor wears on another client adds the new item before it removes the old one
+            if ((action == BaseObjectList::ADD || action == BaseObjectList::SET
+                    || (hasRemovedWornItem && !ptrFound.getClass().getCreatureStats(ptrFound).isDead()))
+                && hasActorEquipment &&
                 mwmp::Main::get().getCellController()->isLocalActor(ptrFound))
             {
                 MWWorld::InventoryStore& invStore = ptrFound.getClass().getInventoryStore(ptrFound);

@@ -68,6 +68,7 @@ namespace mwmp
             int mCharge = -1;
             float mEnchantmentCharge = -1.f;
             ESM::RefId mSoul;
+            bool mInContainer = false;
         };
         ItemData captureItemData(const MWWorld::Ptr& item);
         void itemDataChanged(const MWWorld::Ptr& item, const ItemData& before);
