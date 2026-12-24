@@ -25,13 +25,23 @@ namespace mwmp::LuaEffects
         std::map<std::string, Apply> sEffects;
         std::map<std::string, Clock::time_point> sRecent; // effect key -> when it was last played here
         std::map<std::string, Clock::time_point> sLastSent; // frequent effects -> when they were last sent
+        std::map<std::string, std::string> sLastState; // state effects -> the data last sent
         std::set<std::string> sLogged; // effects of other clients played here at least once
         // Effects that scripts may change every frame are sent at most this often for each object
         constexpr auto sFrequentInterval = std::chrono::milliseconds(100);
 
+        // Effects that set a lasting state skip the duplicate check, as returning to an earlier value is a change.
+        // Unchanged values are resent at this interval for players who have come into range.
+        constexpr auto sStateInterval = std::chrono::milliseconds(2000);
+
+        bool isState(std::string_view op)
+        {
+            return op == "anim.setBodyRotation";
+        }
+
         bool isFrequent(std::string_view op)
         {
-            return op == "anim.setSpeed";
+            return op == "anim.setSpeed" || isState(op);
         }
 
         std::string effectKey(std::string_view op, const MWWorld::Ptr& target, std::string_view data)
@@ -72,7 +82,7 @@ namespace mwmp::LuaEffects
         if (!LuaSync::isEnabled() || !LuaSync::get().hasConfig())
             return;
         std::string data = LuaUtil::serialize(args, context.mSerializer);
-        if (isRecent(effectKey(op, target, data)))
+        if (!isState(op) && isRecent(effectKey(op, target, data)))
             return; // another client's copy of the same script played it already
         if (isFrequent(op))
         {
@@ -80,16 +90,19 @@ namespace mwmp::LuaEffects
             const Clock::time_point now = Clock::now();
             std::lock_guard lock(sMutex);
             auto last = sLastSent.find(key);
-            if (last != sLastSent.end() && now - last->second < sFrequentInterval)
+            const bool same = isState(op) && last != sLastSent.end() && sLastState[key] == data;
+            if (last != sLastSent.end() && now - last->second < (same ? sStateInterval : sFrequentInterval))
                 return;
             sLastSent[key] = now;
+            if (isState(op))
+                sLastState[key] = data;
         }
         LuaSync::get().onEffect(target, std::string(op), data);
     }
 
     void apply(const std::string& op, const MWWorld::Ptr& target, const sol::table& args, std::string_view data)
     {
-        if (isRecent(effectKey(op, target, data)))
+        if (!isState(op) && isRecent(effectKey(op, target, data)))
             return;
         // An object that is disabled or gone here (it died, was picked up or hasn't arrived yet) has nothing to show
         if (!target.isEmpty() && (!target.getRefData().isEnabled() || target.mRef->isDeleted()))

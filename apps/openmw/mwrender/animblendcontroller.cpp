@@ -329,6 +329,17 @@ namespace MWRender
                 MWRender::RotateController* rotateController = dynamic_cast<MWRender::RotateController*>(updateCb);
                 if (rotateController)
                 {
+                    /*
+                        Start of tes3mp addition
+
+                        Exclude the turn from the start position, as the controller applies it again
+                    */
+                    if (rotateController->isTurned())
+                        mBlendStartTrans = rotateController->getUnturnedTranslation();
+                    /*
+                        End of tes3mp addition
+                    */
+
                     const osg::Quat& rotate = rotateController->getRotate();
                     const osg::Vec3f& offset = rotateController->getOffset();
 

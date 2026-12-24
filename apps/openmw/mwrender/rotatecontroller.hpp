@@ -3,6 +3,7 @@
 
 #include <components/sceneutil/nodecallback.hpp>
 #include <osg/Quat>
+#include <osg/Vec3f>
 
 namespace osg
 {
@@ -24,6 +25,18 @@ namespace MWRender
         void setOffset(const osg::Vec3f& offset);
         void setRotate(const osg::Quat& rotate);
 
+        /// tes3mp addition: an additional rotation around \a pivot, in relativeTo's space
+        void setTurn(const osg::Quat& turn, const osg::Vec3f& pivot);
+
+        /// Whether the last update applied a turn, and the node's translation before it. Used by animation blending.
+        bool isTurned() const { return mTurned; }
+        const osg::Vec3f& getUnturnedTranslation() const { return mUnturnedTranslation; }
+        void copyTurnState(const RotateController& other)
+        {
+            mTurned = other.mTurned;
+            mUnturnedTranslation = other.mUnturnedTranslation;
+        }
+
         const osg::Vec3f& getOffset() const { return mOffset; }
 
         const osg::Quat& getRotate() const { return mRotate; }
@@ -36,6 +49,10 @@ namespace MWRender
         bool mEnabled;
         osg::Vec3f mOffset;
         osg::Quat mRotate;
+        osg::Quat mTurn;
+        osg::Vec3f mPivot;
+        bool mTurned = false;
+        osg::Vec3f mUnturnedTranslation;
         osg::Node* mRelativeTo;
     };
 

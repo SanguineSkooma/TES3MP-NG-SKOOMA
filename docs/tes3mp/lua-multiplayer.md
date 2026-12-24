@@ -227,7 +227,8 @@ Shared with the other players near the object (`EFFECT` messages, `mwmp/LuaEffec
 
 * `core.sound.playSound3d`, `playSoundFile3d`, `stopSound3d`, `stopSoundFile3d`, `say`, `stopSay`;
 * `openmw.animation`: `playBlended`, `playQueued`, `cancel`, `setSpeed` (at most 10 times a second for each
-  object), `setLoopingEnabled`, `clearAnimationQueue`, `addVfx`, `removeVfx`, `removeAllVfx`;
+  object), `setLoopingEnabled`, `clearAnimationQueue`, `addVfx`, `removeVfx`, `removeAllVfx`, `setBodyRotation`
+  (TES3MP-NG only; at most 10 times a second, interpolated by the other clients);
 * `world.vfx.spawn` and `world.vfx.remove`, for the players in the cell of the player whose script played them.
 
 The clients that have the cell loaded play the effect too. Scripts that react to world events in `client` mode run
