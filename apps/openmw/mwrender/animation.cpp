@@ -1337,6 +1337,15 @@ namespace MWRender
         position += off - osg::componentMultiply(mAccumCtrl->getTranslation(oldtime), mAccumulate);
     }
 
+    void Animation::setBodyRotation(const osg::Quat& rotation, const osg::Vec3f& pivot, float time)
+    {
+        mBodyRotationGoal = rotation;
+        mBodyPivot = pivot;
+        mBodyRotationTime = time;
+        if (time <= 0.f)
+            mBodyRotation = rotation;
+    }
+
     osg::Vec3f Animation::runAnimation(float duration)
     {
         osg::Vec3f movement(0.f, 0.f, 0.f);
@@ -1419,7 +1428,24 @@ namespace MWRender
         float yawOffset = 0;
         if (mRootController)
         {
-            bool enable = std::abs(mLegsYawRadians) > epsilon || std::abs(mBodyPitchRadians) > epsilon;
+            /*
+                Start of tes3mp change (major)
+
+                Apply the body rotation set by scripts
+            */
+            if (mBodyRotationTime > 0.f)
+            {
+                osg::Quat next;
+                next.slerp(1.f - std::exp(-3.f * duration / mBodyRotationTime), mBodyRotation, mBodyRotationGoal);
+                mBodyRotation = next;
+            }
+            const bool turned = !mBodyRotation.zeroRotation();
+            mRootController->setTurn(mBodyRotation, mBodyPivot);
+            bool enable
+                = turned || std::abs(mLegsYawRadians) > epsilon || std::abs(mBodyPitchRadians) > epsilon;
+            /*
+                End of tes3mp change (major)
+            */
             mRootController->setEnabled(enable);
             if (enable)
             {
@@ -1930,7 +1956,18 @@ namespace MWRender
     {
         mHeadController = addRotateController("bip01 head");
         mSpineController = addRotateController("bip01 spine1");
+        /*
+            Start of tes3mp change (minor)
+
+            Keep the turn state of the previous controller for animation blending
+        */
+        const osg::ref_ptr<RotateController> previousRoot = mRootController;
         mRootController = addRotateController("bip01");
+        if (previousRoot && mRootController)
+            mRootController->copyTurnState(*previousRoot);
+        /*
+            End of tes3mp change (minor)
+        */
     }
 
     osg::ref_ptr<RotateController> Animation::addRotateController(std::string_view bone)

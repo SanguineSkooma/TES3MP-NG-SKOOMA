@@ -263,7 +263,27 @@
 -- @param openmw.core#GameObject actor
 
 
+---
+-- Rotate the whole body of an actor on top of its current animation. Visual only; collision and aiming are not
+-- affected. Only available in TES3MP-NG.
+-- In multiplayer, updates are sent to other players at most 10 times a second. Keep calling this for a moment after
+-- the last change to make sure that it is sent.
+-- Can only be used on self.
+-- @function [parent=#animation] setBodyRotation
+-- @param openmw.core#GameObject actor
+-- @param openmw.util#Transform rotation Rotation in actor space (x right, y forward, z up), or nil to reset it.
+-- @param #table options optional table of parameters. Can contain:
+--
+--   * `pivot` - a @{openmw.util#Vector3} the center of the rotation in actor space. The default is the origin, between the feet.
+--   * `time` - a number: the approximate duration of the transition in seconds. The default is 0 (immediate).
+-- @usage -- Lean 30 degrees to the right
+-- anim.setBodyRotation(self, util.transform.rotate(math.rad(30), util.vector3(0, 1, 0)))
 
+---
+-- Get the rotation set by @{openmw.animation#setBodyRotation}
+-- @function [parent=#animation] getBodyRotation
+-- @param openmw.core#GameObject actor
+-- @return openmw.util#Transform
 
 return nil
 

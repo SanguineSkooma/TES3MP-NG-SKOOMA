@@ -1,6 +1,7 @@
 #include "animationbindings.hpp"
 
 #include <components/lua/luastate.hpp>
+#include <components/lua/utilpackage.hpp>
 #include <components/misc/finitevalues.hpp>
 
 #include "../mwbase/environment.hpp"
@@ -215,6 +216,38 @@ namespace MWLua
                 throw std::runtime_error("Invalid bonegroup: " + std::to_string(boneGroup));
             return getConstAnimationOrThrow(object)->getActiveGroup(boneGroup);
         };
+
+        /*
+            Start of tes3mp addition
+
+            Rotate the whole body of an actor. Remote clients interpolate, as updates are limited to 10 per second
+        */
+        mwmp::LuaEffects::add("anim.setBodyRotation", [](const MWWorld::Ptr& ptr, const sol::table& a) {
+            const float time = std::max(0.15f, a.get<float>(3));
+            const osg::Vec3f pivot = a.get<osg::Vec3f>(2);
+            getMutableAnimationOrThrow(GObject(ptr))
+                ->setBodyRotation(a.get<LuaUtil::TransformQ>(1).mQ, pivot, time);
+        });
+        api["setBodyRotation"] = [context](const SelfObject& object, const sol::optional<LuaUtil::TransformQ>& rotation,
+                                     const sol::optional<sol::table>& options) {
+            const osg::Quat quat = rotation ? rotation->mQ : osg::Quat();
+            osg::Vec3f pivot;
+            float time = 0.f;
+            if (options)
+            {
+                pivot = options->get<sol::optional<osg::Vec3f>>("pivot").value_or(osg::Vec3f());
+                time = options->get_or<FiniteFloat>("time", 0.f);
+            }
+            getMutableAnimationOrThrow(object)->setBodyRotation(quat, pivot, time);
+            share(context, object.ptr(), "anim.setBodyRotation",
+                pack(context, LuaUtil::asTransform(quat), pivot, time));
+        };
+        api["getBodyRotation"] = [](const LObject& object) {
+            return LuaUtil::asTransform(getConstAnimationOrThrow(object)->getBodyRotation());
+        };
+        /*
+            End of tes3mp addition
+        */
 
         // Clears out the animation queue, and cancel any animation currently playing from the queue
         api["clearAnimationQueue"] = [mechanics, context](const SelfObject& object, bool clearScripted) {

@@ -27,8 +27,15 @@ namespace MWRender
         mOffset = offset;
     }
 
+    void RotateController::setTurn(const osg::Quat& turn, const osg::Vec3f& pivot)
+    {
+        mTurn = turn;
+        mPivot = pivot;
+    }
+
     void RotateController::operator()(osg::MatrixTransform* node, osg::NodeVisitor* nv)
     {
+        mTurned = false;
         if (!mEnabled)
         {
             traverse(node, nv);
@@ -50,6 +57,30 @@ namespace MWRender
         osg::Quat orient = worldOrient * mRotate * worldOrientInverse * matrix.getRotate();
         matrix.setRotate(orient);
         matrix.setTrans(matrix.getTrans() + worldOrientInverse * mOffset);
+
+        /*
+            Start of tes3mp addition
+
+            Rotate the node around the pivot, in relativeTo's space
+        */
+        if (!mTurn.zeroRotation())
+        {
+            mTurned = true;
+            mUnturnedTranslation = matrix.getTrans();
+            osg::Matrix parentMat;
+            if (!nodepaths.empty())
+            {
+                osg::NodePath parents = nodepaths[0];
+                if (!parents.empty() && parents.back() == node)
+                    parents.pop_back();
+                parentMat = osg::computeLocalToWorld(parents);
+            }
+            matrix = matrix * parentMat * osg::Matrix::translate(-mPivot) * osg::Matrix::rotate(mTurn)
+                * osg::Matrix::translate(mPivot) * osg::Matrix::inverse(parentMat);
+        }
+        /*
+            End of tes3mp addition
+        */
 
         node->setMatrix(matrix);
 

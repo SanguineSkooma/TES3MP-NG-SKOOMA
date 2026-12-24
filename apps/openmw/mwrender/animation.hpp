@@ -230,6 +230,12 @@ namespace MWRender
         float mLegsYawRadians;
         float mBodyPitchRadians;
 
+        // tes3mp addition: see setBodyRotation
+        osg::Quat mBodyRotation;
+        osg::Quat mBodyRotationGoal;
+        osg::Vec3f mBodyPivot;
+        float mBodyRotationTime = 0.f;
+
         osg::ref_ptr<RotateController> addRotateController(std::string_view bone);
 
         bool mHasMagicEffects;
@@ -485,6 +491,14 @@ namespace MWRender
         virtual float getLegsYawRadians() const { return mLegsYawRadians; }
         virtual void setBodyPitchRadians(float v) { mBodyPitchRadians = v; }
         virtual float getBodyPitchRadians() const { return mBodyPitchRadians; }
+
+        /// tes3mp addition: rotates the whole body on top of the current animation. Visual only; collision and aiming
+        /// are not affected.
+        /// @param rotation Rotation in actor space (x right, y forward, z up).
+        /// @param pivot Center of the rotation in actor space. The origin is between the feet.
+        /// @param time Approximate duration of the transition in seconds, 0 to apply it immediately.
+        void setBodyRotation(const osg::Quat& rotation, const osg::Vec3f& pivot, float time);
+        const osg::Quat& getBodyRotation() const { return mBodyRotationGoal; }
 
         virtual void setAccurateAiming(bool enabled) {}
         virtual bool canBeHarvested() const { return false; }
