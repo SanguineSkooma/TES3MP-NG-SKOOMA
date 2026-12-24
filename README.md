@@ -1,3 +1,6 @@
+This is a personal fork for adding changes to TES3MP-NG's OpenMW engine to add features I need that require engine work. 
+
+
 TES3MP-NG
 =========
 
