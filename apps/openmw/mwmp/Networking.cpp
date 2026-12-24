@@ -400,7 +400,7 @@ static unsigned int luaManifestChecksum(const std::filesystem::path& manifestPat
             continue;
         std::string script = line.substr(colon + 1);
         script.erase(0, script.find_first_not_of(" 	"));
-        script.erase(script.find_last_not_of(" 	") + 1);
+        script.erase(script.find_last_not_of(" 	\r") + 1);
         const VFS::Path::Normalized scriptPath(script);
         const std::string_view value = scriptPath.value();
         const std::size_t slash = value.rfind('/');

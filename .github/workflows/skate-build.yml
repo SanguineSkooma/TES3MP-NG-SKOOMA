@@ -1,0 +1,86 @@
+# Builds the Windows client and server
+name: Skate build
+
+on:
+  push:
+    branches: ['0.52']
+  workflow_dispatch:
+
+jobs:
+  Windows:
+    runs-on: windows-2022
+    timeout-minutes: 340
+    steps:
+    - uses: actions/checkout@v6
+      with:
+        fetch-depth: 0
+
+    - shell: bash
+      name: Read dependency versions
+      run: sed '/^\s*#/d; /^\s*$/d' CI/deps_versions.msvc.sh >> $GITHUB_ENV
+
+    - name: Download prebuilt dependencies
+      shell: pwsh
+      run: |
+        New-Item -ItemType Directory -Force deps | Out-Null
+        Set-Location deps
+        $manifest = "vcpkg-x64-windows-2022-$env:VCPKG_TAG-manifest.txt"
+        curl.exe --fail --retry 3 -L -o $manifest "https://gitlab.com/OpenMW/openmw-deps/-/raw/main/windows/$manifest"
+        $lines = Get-Content $manifest
+        $split = -split $lines[1]
+        curl.exe --fail --retry 3 -L -o $split[1] $lines[0]
+        if ((Get-FileHash $split[1] -Algorithm SHA512).Hash -ne $split[0]) { throw "Dependency archive checksum mismatch" }
+        7z x -y -ovcpkg $split[1]
+        "VCPKG=$((Get-Location).Path -replace '\\','/')/vcpkg" >> $env:GITHUB_ENV
+
+    - uses: ilammy/msvc-dev-cmd@v1
+
+    - uses: seanmiddleditch/gha-setup-ninja@master
+
+    - name: Build CrabNet
+      shell: bash
+      run: |
+        git clone --depth 1 https://github.com/TES3MP/CrabNet crabnet
+        cmake -S crabnet -B crabnet/build -G Ninja -D CMAKE_BUILD_TYPE=Release -D CRABNET_ENABLE_DLL=OFF
+        cmake --build crabnet/build --target RakNetLibStatic
+        mkdir -p raknet/lib raknet/include
+        cp $(find crabnet/build -name 'RakNetLibStatic.lib') raknet/lib/
+        cp -r crabnet/include/raknet raknet/include/
+
+    - name: Configure
+      shell: pwsh
+      run: >
+        cmake -S . -B build -G Ninja
+        -D CMAKE_BUILD_TYPE=Release
+        -D "CMAKE_TOOLCHAIN_FILE=$env:VCPKG/scripts/buildsystems/vcpkg.cmake"
+        -D "LuaJit_INCLUDE_DIR=$env:VCPKG/installed/x64-windows/include/luajit"
+        -D "LuaJit_LIBRARY=$env:VCPKG/installed/x64-windows/lib/lua51.lib"
+        -D "RAKNET_ROOT=$env:GITHUB_WORKSPACE/raknet"
+        -D OPENMW_USE_SYSTEM_SQLITE3=OFF
+        -D OPENMW_USE_SYSTEM_YAML_CPP=OFF
+        -D BUILD_LAUNCHER=OFF -D BUILD_WIZARD=OFF -D BUILD_MWINIIMPORTER=OFF -D BUILD_OPENCS=OFF
+        -D BUILD_ESSIMPORTER=OFF -D BUILD_BSATOOL=OFF -D BUILD_ESMTOOL=OFF -D BUILD_NIFTEST=OFF
+        -D BUILD_NAVMESHTOOL=OFF -D BUILD_BULLETOBJECTTOOL=OFF
+        -D BUILD_TES3MP=ON -D BUILD_TES3MP_SERVER=ON -D BUILD_TES3MP_BROWSER=OFF -D BUILD_TES3MP_MASTER=OFF
+
+    - name: Build
+      run: cmake --build build --target openmw tes3mp-server
+
+    - name: Collect build output
+      shell: pwsh
+      run: |
+        New-Item -ItemType Directory -Force out | Out-Null
+        Copy-Item build/openmw.exe, build/tes3mp-server.exe out
+        Copy-Item -Recurse build/resources out/resources
+        $bin = "$env:VCPKG/installed/x64-windows/bin"
+        Copy-Item "$bin/*.dll" out
+        if (Test-Path "$bin/Release/MyGUIEngine.dll") { Copy-Item "$bin/Release/MyGUIEngine.dll" out }
+        Copy-Item -Recurse "$bin/osgPlugins-3.6.5" out/osgPlugins-3.6.5
+        Copy-Item LICENSE out/LICENSE-TES3MP-NG.txt
+        Copy-Item crabnet/LICENSE out/LICENSE-CrabNet.txt
+        if (Test-Path crabnet/PATENTS) { Copy-Item crabnet/PATENTS out/PATENTS-CrabNet.txt }
+
+    - uses: actions/upload-artifact@v6
+      with:
+        name: TES3MP-NG-skate-0.51-win64
+        path: out/*

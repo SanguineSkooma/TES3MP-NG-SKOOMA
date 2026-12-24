@@ -1,5 +1,6 @@
 #ifndef OPENMW_LOG_HPP
 #define OPENMW_LOG_HPP
+#include <string>
 
 
 #ifdef __GNUC__
