@@ -72,6 +72,7 @@ jobs:
         New-Item -ItemType Directory -Force out | Out-Null
         Copy-Item build/openmw.exe, build/tes3mp-server.exe out
         Copy-Item -Recurse build/resources out/resources
+        Copy-Item build/defaults.bin, build/gamecontrollerdb.txt out
         $bin = "$env:VCPKG/installed/x64-windows/bin"
         Copy-Item "$bin/*.dll" out
         if (Test-Path "$bin/Release/MyGUIEngine.dll") { Copy-Item "$bin/Release/MyGUIEngine.dll" out }
@@ -82,5 +83,5 @@ jobs:
 
     - uses: actions/upload-artifact@v6
       with:
-        name: TES3MP-NG-skate-0.51-win64
+        name: TES3MP-NG-skate-0.52-win64
         path: out/*

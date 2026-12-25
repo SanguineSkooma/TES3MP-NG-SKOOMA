@@ -1,5 +1,6 @@
 #include "PacketPlayerSkill.hpp"
 
+#include <components/esm3/loadskil.hpp>
 #include <components/openmw-mp/NetworkMessages.hpp>
 #include <components/esm3/creaturestats.hpp>
 
@@ -18,7 +19,8 @@ void PacketPlayerSkill::Packet(RakNet::BitStream *newBitstream, bool send)
 
     if (player->exchangeFullInfo)
     {
-        RW(player->npcStats.mSkills, send);
+        for (int i = 0; i < ESM::Skill::Length; ++i)
+            RW(player->npcStats.mSkills[ESM::Skill::indexToRefId(i)], send);
     }
     else
     {
@@ -43,7 +45,7 @@ void PacketPlayerSkill::Packet(RakNet::BitStream *newBitstream, bool send)
                 packetValid = false;
                 return;
             }
-            RW(player->npcStats.mSkills[skillId], send);
+            RW(player->npcStats.mSkills[ESM::Skill::indexToRefId(skillId)], send);
         }
     }
 }

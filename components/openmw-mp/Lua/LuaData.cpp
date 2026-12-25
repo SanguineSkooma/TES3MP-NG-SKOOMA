@@ -80,7 +80,22 @@ namespace mwmp::LuaData
             std::string payload; // Custom payload
             std::vector<double> components; // Vectors, colors and transforms
             std::vector<std::pair<Value, Value>> entries; // Table entries
+
+            // Defined below, where the type of the entries is complete
+            Value();
+            Value(const Value&);
+            Value(Value&&) noexcept;
+            Value& operator=(const Value&);
+            Value& operator=(Value&&) noexcept;
+            ~Value();
         };
+
+        Value::Value() = default;
+        Value::Value(const Value&) = default;
+        Value::Value(Value&&) noexcept = default;
+        Value& Value::operator=(const Value&) = default;
+        Value& Value::operator=(Value&&) noexcept = default;
+        Value::~Value() = default;
 
         class Reader
         {

@@ -99,9 +99,11 @@ struct CallbackIdentity
 struct ScriptFunctionPointer : public ScriptIdentity
 {
     void *addr;
-#if (!defined(__clang__) && defined(__GNUC__))
+#if defined(__GNUC__)
+    // The condition makes GCC and Clang fold the cast, which isn't a constant expression otherwise
     template<typename R, typename... Types>
-    constexpr ScriptFunctionPointer(Function<R, Types...> addr) : ScriptIdentity(addr), addr((void*)(addr)) {}
+    constexpr ScriptFunctionPointer(Function<R, Types...> addr)
+        : ScriptIdentity(addr), addr(__builtin_constant_p((void*)addr) ? (void*)addr : (void*)addr) {}
 #else
     template<typename R, typename... Types>
     constexpr ScriptFunctionPointer(Function<R, Types...> addr) : ScriptIdentity(addr), addr(addr) {}

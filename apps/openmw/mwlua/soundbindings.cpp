@@ -226,6 +226,13 @@ namespace MWLua
             MWBase::Environment::get().getSoundManager()->playSound3D(ptr, ESM::RefId::deserializeText(soundId),
                 args.mVolume, args.mPitch, MWSound::Type::Sfx, playMode, args.mTimeOffset);
         };
+        auto playSoundAt = [](const osg::Vec3f& position, std::string_view soundId,
+                               const sol::optional<sol::table>& options) {
+            auto args = getPlaySoundArgs(options);
+            auto playMode = getPlayMode(args, true);
+            MWBase::Environment::get().getSoundManager()->playSound3D(position, ESM::RefId::deserializeText(soundId),
+                args.mVolume, args.mPitch, MWSound::Type::Sfx, playMode, args.mTimeOffset);
+        };
         auto playSoundFile3d
             = [](const MWWorld::Ptr& ptr, std::string_view fileName, const sol::optional<sol::table>& options) {
                   auto args = getPlaySoundArgs(options);
@@ -262,6 +269,11 @@ namespace MWLua
 
         api["playSound3d"] = [=](std::string_view soundId, const sol::object& object,
                                  const sol::optional<sol::table>& options) {
+            if (object.is<osg::Vec3f>())
+            {
+                playSoundAt(object.as<osg::Vec3f>(), soundId, options);
+                return;
+            }
             MWWorld::Ptr ptr = getMutablePtrOrThrow(ObjectVariant(object));
             playSound3d(ptr, soundId, options);
             mwmp::LuaEffects::share(

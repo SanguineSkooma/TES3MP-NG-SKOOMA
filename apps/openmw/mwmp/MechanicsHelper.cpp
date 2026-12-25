@@ -10,6 +10,7 @@
 #include "../mwbase/world.hpp"
 #include "../mwbase/luamanager.hpp"
 
+#include "../mwmechanics/weapontype.hpp"
 #include "../mwmechanics/actorutil.hpp"
 #include "../mwmechanics/damagesourcetype.hpp"
 #include "../mwmechanics/creaturestats.hpp"
@@ -198,7 +199,7 @@ bool MechanicsHelper::isUsingRangedWeapon(const MWWorld::Ptr& ptr)
         {
             const ESM::Weapon* weaponRecord = weaponSlot->get<ESM::Weapon>()->mBase;
 
-            if (weaponRecord->mData.mType >= ESM::Weapon::MarksmanBow)
+            if (MWMechanics::getWeaponType(weaponRecord->mData.mType)->mWeaponClass != ESM::WeaponType::Melee)
                 return true;
         }
     }
@@ -637,7 +638,7 @@ void MechanicsHelper::processAttack(Attack attack, const MWWorld::Ptr& attacker)
                 from the network into that same pipeline on the client that simulates the victim
             */
             MWBase::Environment::get().getLuaManager()->onHit(attacker, victim, weaponPtr, ammoPtr, -1,
-                attack.attackStrength, attack.damage, isHealthDamage, attack.hitPosition.asVec3(), attack.success,
+                attack.attackStrength, -1.f, attack.damage, isHealthDamage, attack.hitPosition.asVec3(), attack.success,
                 isRanged ? MWMechanics::DamageSourceType::Ranged : MWMechanics::DamageSourceType::Melee);
         }
 
@@ -750,7 +751,7 @@ void MechanicsHelper::createSpellGfx(const MWWorld::Ptr& targetPtr, const std::v
         {
             // Records hold paths relative to meshes/; without it, every hit effect was the missing model marker
             anim->addEffect(
-                Misc::ResourceHelpers::correctMeshPath(VFS::Path::Normalized(castStatic->mModel)).value(), magicEffect->mId.serializeText(), loop, "", magicEffect->mParticle);
+                Misc::ResourceHelpers::correctMeshPath(castStatic->mModel.getNormalized()).value(), magicEffect->mId.serializeText(), loop, "", magicEffect->mParticle.getOriginal());
         }
     }
 }

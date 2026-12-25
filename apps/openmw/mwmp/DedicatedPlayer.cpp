@@ -245,7 +245,7 @@ void DedicatedPlayer::setAttributes()
 
     for (int i = 0; i < 8; ++i)
     {
-        attributeValue.readState(creatureStats.mAttributes[i]);
+        attributeValue.readState(creatureStats.mAttributes[ESM::Attribute::indexToRefId(i)]);
         ptrCreatureStats->setAttribute(ESM::Attribute::indexToRefId(i), attributeValue);
     }
 }
@@ -260,7 +260,7 @@ void DedicatedPlayer::setSkills()
 
     for (int i = 0; i < 27; ++i)
     {
-        skillValue.readState(npcStats.mSkills[i]);
+        skillValue.readState(npcStats.mSkills[ESM::Skill::indexToRefId(i)]);
         ptrNpcStats->setSkill(ESM::Skill::indexToRefId(i), skillValue);
     }
 }

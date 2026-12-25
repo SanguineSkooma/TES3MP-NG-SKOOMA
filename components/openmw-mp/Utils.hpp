@@ -65,7 +65,6 @@ namespace Utils
     const char *getSkillName(int skillIndex);
     const char *getAttributeName(int attributeIndex);
     // Attribute ids as the typed StringRefId OpenMW's mechanics use for skill increase tracking
-    ESM::StringRefId getAttributeId(int attributeIndex);
     bool doesFileHaveChecksum(std::string filePath, unsigned int requiredChecksum);
 
     void timestamp();

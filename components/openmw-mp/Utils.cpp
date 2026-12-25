@@ -145,13 +145,6 @@ const char *Utils::getAttributeName(int attributeIndex)
     return id.empty() ? nullptr : id.getRefIdString().c_str();
 }
 
-ESM::StringRefId Utils::getAttributeId(int attributeIndex)
-{
-    ESM::RefId id = ESM::Attribute::indexToRefId(attributeIndex);
-    const ESM::StringRefId* stringId = id.getIf<ESM::StringRefId>();
-    return stringId != nullptr ? *stringId : ESM::Attribute::Strength;
-}
-
 std::string Utils::convertPath(std::string str)
 {
 #if defined(_WIN32)

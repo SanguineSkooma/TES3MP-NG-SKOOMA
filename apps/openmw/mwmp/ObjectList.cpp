@@ -1,5 +1,6 @@
 #include <algorithm>
 
+#include <components/misc/convert.hpp>
 #include <components/misc/resourcehelpers.hpp>
 #include "../mwworld/worldmodel.hpp"
 #include "../mwbase/luamanager.hpp"
@@ -541,8 +542,15 @@ void ObjectList::placeObjects(MWWorld::CellStore* cellStore)
                     {
                         world->PCDropped(newPtr);
                         // tes3mp addition: Lua's onDropped/onPlaced for this player's drop
-                        MWBase::Environment::get().getLuaManager()->itemDropped(
-                            newPtr, world->getPlayerPtr(), LuaSync::get().takeDrop(newPtr.getCellRef().getRefId()));
+                        MWBase::LuaManager* luaManager = MWBase::Environment::get().getLuaManager();
+                        const ESM::Position& dropPosition = newPtr.getRefData().getPosition();
+                        const osg::Quat dropRotation = Misc::Convert::makeOsgQuat(dropPosition.rot);
+                        if (LuaSync::get().takeDrop(newPtr.getCellRef().getRefId()))
+                            luaManager->objectPlaced(
+                                newPtr, world->getPlayerPtr(), dropPosition.asVec3(), dropRotation);
+                        else
+                            luaManager->objectDropped(
+                                newPtr, world->getPlayerPtr(), dropPosition.asVec3(), dropRotation);
                     }
                 }
             }
@@ -626,7 +634,7 @@ void ObjectList::spawnObjects(MWWorld::CellStore* cellStore)
                             .search(ESM::RefId::stringRefId("VFX_Summon_Start"));
                         if (fx)
                             anim->addEffect(
-                                Misc::ResourceHelpers::correctMeshPath(VFS::Path::Normalized(fx->mModel)).value(),
+                                Misc::ResourceHelpers::correctMeshPath(fx->mModel.getNormalized()).value(),
                                 std::string_view{}, false);
                     }
 

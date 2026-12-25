@@ -1,5 +1,6 @@
 #include "PacketPlayerAttribute.hpp"
 
+#include <components/esm/attr.hpp>
 #include <components/openmw-mp/NetworkMessages.hpp>
 
 using namespace mwmp;
@@ -17,8 +18,10 @@ void PacketPlayerAttribute::Packet(RakNet::BitStream *newBitstream, bool send)
 
     if (player->exchangeFullInfo)
     {
-        RW(player->creatureStats.mAttributes, send);
-        RW(player->npcStats.mSkillIncrease, send);
+        for (int i = 0; i < ESM::Attribute::Length; ++i)
+            RW(player->creatureStats.mAttributes[ESM::Attribute::indexToRefId(i)], send);
+        for (int i = 0; i < ESM::Attribute::Length; ++i)
+            RW(player->npcStats.mSkillIncrease[ESM::Attribute::indexToRefId(i)], send);
     }
     else
     {
@@ -45,8 +48,8 @@ void PacketPlayerAttribute::Packet(RakNet::BitStream *newBitstream, bool send)
                 return;
             }
 
-            RW(player->creatureStats.mAttributes[attributeIndex], send);
-            RW(player->npcStats.mSkillIncrease[attributeIndex], send);
+            RW(player->creatureStats.mAttributes[ESM::Attribute::indexToRefId(attributeIndex)], send);
+            RW(player->npcStats.mSkillIncrease[ESM::Attribute::indexToRefId(attributeIndex)], send);
         }
     }
 }

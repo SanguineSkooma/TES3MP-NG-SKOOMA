@@ -108,7 +108,7 @@ namespace MWClass
         return true;
     }
 
-    std::string_view Door::getModel(const MWWorld::ConstPtr& ptr) const
+    VFS::Path::NormalizedView Door::getModel(const MWWorld::ConstPtr& ptr) const
     {
         return getClassModel<ESM::Door>(ptr);
     }
@@ -318,8 +318,12 @@ namespace MWClass
 
         if (ptr.getCellRef().getTeleport())
         {
-            text += "\n#{sTo}";
-            text += "\n" + getDestination(*ref);
+            std::string destination = getDestination(*ref);
+            if (!destination.empty())
+            {
+                text += "\n#{sTo}";
+                text += "\n" + destination;
+            }
         }
 
         int lockLevel = ptr.getCellRef().getLockLevel();
@@ -346,10 +350,11 @@ namespace MWClass
     std::string Door::getDestination(const MWWorld::LiveCellRef<ESM::Door>& door)
     {
         // tes3mp change (minor): use the server's destination override for this door, if any
-        std::string_view dest = MWBase::Environment::get().getWorld()->getCellName(
-            &MWBase::Environment::get().getWorldModel()->getCell(
-                mwmp::CellController::getDestinationOverride(door.mRef.getDestCell())));
-
+        const MWWorld::CellStore* cell = MWBase::Environment::get().getWorldModel()->findCell(
+            mwmp::CellController::getDestinationOverride(door.mRef.getDestCell()));
+        if (cell == nullptr)
+            return {};
+        std::string_view dest = MWBase::Environment::get().getWorld()->getCellName(cell);
         return "#{sCell=" + std::string{ dest } + "}";
     }
 

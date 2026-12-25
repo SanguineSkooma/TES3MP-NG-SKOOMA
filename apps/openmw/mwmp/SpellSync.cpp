@@ -183,7 +183,7 @@ namespace mwmp
         if (animation && !reflectStatic->mModel.empty())
         {
             const VFS::Path::Normalized reflectStaticModel
-                = Misc::ResourceHelpers::correctMeshPath(VFS::Path::Normalized(reflectStatic->mModel));
+                = Misc::ResourceHelpers::correctMeshPath(reflectStatic->mModel.getNormalized());
             animation->addEffect(reflectStaticModel, ESM::MagicEffect::Reflect.getValue(), false);
         }
     }

@@ -316,15 +316,15 @@ void LocalPlayer::updateAttributes(bool forceUpdate)
 
     for (int i = 0; i < 8; ++i)
     {
-        if (ptrNpcStats.getAttribute(ESM::Attribute::indexToRefId(i)).getBase() != creatureStats.mAttributes[i].mBase ||
-            ptrNpcStats.getAttribute(ESM::Attribute::indexToRefId(i)).getModifier() != creatureStats.mAttributes[i].mMod ||
-            ptrNpcStats.getAttribute(ESM::Attribute::indexToRefId(i)).getDamage() != creatureStats.mAttributes[i].mDamage ||
-            ptrNpcStats.getSkillIncreasesForAttribute(Utils::getAttributeId(i)) != npcStats.mSkillIncrease[i] ||
+        if (ptrNpcStats.getAttribute(ESM::Attribute::indexToRefId(i)).getBase() != creatureStats.mAttributes[ESM::Attribute::indexToRefId(i)].mBase ||
+            ptrNpcStats.getAttribute(ESM::Attribute::indexToRefId(i)).getModifier() != creatureStats.mAttributes[ESM::Attribute::indexToRefId(i)].mMod ||
+            ptrNpcStats.getAttribute(ESM::Attribute::indexToRefId(i)).getDamage() != creatureStats.mAttributes[ESM::Attribute::indexToRefId(i)].mDamage ||
+            ptrNpcStats.getSkillIncreasesForAttribute(ESM::Attribute::indexToRefId(i)) != npcStats.mSkillIncrease[ESM::Attribute::indexToRefId(i)] ||
             forceUpdate)
         {
             attributeIndexChanges.push_back(i);
-            ptrNpcStats.getAttribute(ESM::Attribute::indexToRefId(i)).writeState(creatureStats.mAttributes[i]);
-            npcStats.mSkillIncrease[i] = ptrNpcStats.getSkillIncreasesForAttribute(Utils::getAttributeId(i));
+            ptrNpcStats.getAttribute(ESM::Attribute::indexToRefId(i)).writeState(creatureStats.mAttributes[ESM::Attribute::indexToRefId(i)]);
+            npcStats.mSkillIncrease[ESM::Attribute::indexToRefId(i)] = ptrNpcStats.getSkillIncreasesForAttribute(ESM::Attribute::indexToRefId(i));
         }
     }
 
@@ -351,14 +351,14 @@ void LocalPlayer::updateSkills(bool forceUpdate)
     for (int i = 0; i < 27; ++i)
     {
         // Update a skill if its base value has changed at all or its progress has changed enough
-        if (ptrNpcStats.getSkill(ESM::Skill::indexToRefId(i)).getBase() != npcStats.mSkills[i].mBase ||
-            ptrNpcStats.getSkill(ESM::Skill::indexToRefId(i)).getModifier() != npcStats.mSkills[i].mMod ||
-            ptrNpcStats.getSkill(ESM::Skill::indexToRefId(i)).getDamage() != npcStats.mSkills[i].mDamage ||
-            abs(ptrNpcStats.getSkill(ESM::Skill::indexToRefId(i)).getProgress() - npcStats.mSkills[i].mProgress) > 0.75 ||
+        if (ptrNpcStats.getSkill(ESM::Skill::indexToRefId(i)).getBase() != npcStats.mSkills[ESM::Skill::indexToRefId(i)].mBase ||
+            ptrNpcStats.getSkill(ESM::Skill::indexToRefId(i)).getModifier() != npcStats.mSkills[ESM::Skill::indexToRefId(i)].mMod ||
+            ptrNpcStats.getSkill(ESM::Skill::indexToRefId(i)).getDamage() != npcStats.mSkills[ESM::Skill::indexToRefId(i)].mDamage ||
+            abs(ptrNpcStats.getSkill(ESM::Skill::indexToRefId(i)).getProgress() - npcStats.mSkills[ESM::Skill::indexToRefId(i)].mProgress) > 0.75 ||
             forceUpdate)
         {
             skillIndexChanges.push_back(i);
-            ptrNpcStats.getSkill(ESM::Skill::indexToRefId(i)).writeState(npcStats.mSkills[i]);
+            ptrNpcStats.getSkill(ESM::Skill::indexToRefId(i)).writeState(npcStats.mSkills[ESM::Skill::indexToRefId(i)]);
         }
     }
 
@@ -1039,7 +1039,7 @@ void LocalPlayer::setAttributes()
         // If the server wants to clear our attribute's non-zero modifier, we need to remove
         // the spell effect causing it, to avoid an infinite loop where the effect keeps resetting
         // the modifier
-        if (creatureStats.mAttributes[attributeIndex].mMod == 0 && ptrNpcStats->getAttribute(ESM::Attribute::indexToRefId(attributeIndex)).getModifier() > 0)
+        if (creatureStats.mAttributes[ESM::Attribute::indexToRefId(attributeIndex)].mMod == 0 && ptrNpcStats->getAttribute(ESM::Attribute::indexToRefId(attributeIndex)).getModifier() > 0)
         {
             ptrNpcStats->getActiveSpells().purgeEffect(ptrPlayer, ESM::MagicEffect::FortifyAttribute,
                 ESM::Attribute::indexToRefId(attributeIndex));
@@ -1055,10 +1055,10 @@ void LocalPlayer::setAttributes()
             }
         }
 
-        attributeValue.readState(creatureStats.mAttributes[attributeIndex]);
+        attributeValue.readState(creatureStats.mAttributes[ESM::Attribute::indexToRefId(attributeIndex)]);
         ptrNpcStats->setAttribute(ESM::Attribute::indexToRefId(attributeIndex), attributeValue);
 
-        ptrNpcStats->setSkillIncreasesForAttribute(Utils::getAttributeId(attributeIndex), npcStats.mSkillIncrease[attributeIndex]);
+        ptrNpcStats->setSkillIncreasesForAttribute(ESM::Attribute::indexToRefId(attributeIndex), npcStats.mSkillIncrease[ESM::Attribute::indexToRefId(attributeIndex)]);
     }
 }
 
@@ -1074,7 +1074,7 @@ void LocalPlayer::setSkills()
         // If the server wants to clear our skill's non-zero modifier, we need to remove
         // the spell effect causing it, to avoid an infinite loop where the effect keeps resetting
         // the modifier
-        if (npcStats.mSkills[skillIndex].mMod == 0 && ptrNpcStats->getSkill(ESM::Skill::indexToRefId(skillIndex)).getModifier() > 0)
+        if (npcStats.mSkills[ESM::Skill::indexToRefId(skillIndex)].mMod == 0 && ptrNpcStats->getSkill(ESM::Skill::indexToRefId(skillIndex)).getModifier() > 0)
         {
             ptrNpcStats->getActiveSpells().purgeEffect(ptrPlayer, ESM::MagicEffect::FortifySkill,
                 ESM::Skill::indexToRefId(skillIndex));
@@ -1090,7 +1090,7 @@ void LocalPlayer::setSkills()
             }
         }
 
-        skillValue.readState(npcStats.mSkills[skillIndex]);
+        skillValue.readState(npcStats.mSkills[ESM::Skill::indexToRefId(skillIndex)]);
         ptrNpcStats->setSkill(ESM::Skill::indexToRefId(skillIndex), skillValue);
     }
 }

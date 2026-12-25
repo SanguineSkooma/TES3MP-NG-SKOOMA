@@ -508,8 +508,9 @@ void LuaSync::onItemDataChanged(const MWWorld::Ptr& item, std::string_view prope
 void LuaSync::onLocalEvent(const MWWorld::Ptr& target, const std::string& eventName, const std::string& data)
 {
     // Attacks on objects simulated elsewhere travel as TES3MP attack packets, and the victim's client feeds them
-    // into its own Lua combat scripts
-    if (eventName == "Hit")
+    // into its own Lua combat scripts. Spells travel as cast packets, and the target's client applies their effects
+    // when it casts them itself
+    if (eventName == "Hit" || eventName == "ApplyMagicEffects")
         return;
 
     LuaMessage message;

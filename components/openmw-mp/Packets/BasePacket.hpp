@@ -7,6 +7,7 @@
 #include <BitStream.h>
 #include <PacketPriority.h>
 
+#include <components/esm/path.hpp>
 #include <components/openmw-mp/WinMacroGuard.hpp>
 #include <variant>
 
@@ -162,6 +163,18 @@ namespace mwmp
                 else
                     str = std::string();
             }
+            return res;
+        }
+
+        // Models and icons, as they are written in the record
+        bool RW(ESM::Path &path, bool write, bool compress = false)
+        {
+            std::string text;
+            if (write)
+                text = path.getOriginal();
+            bool res = RW(text, write, compress);
+            if (!write)
+                path = text;
             return res;
         }
 

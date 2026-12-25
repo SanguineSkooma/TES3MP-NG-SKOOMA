@@ -53,9 +53,7 @@ namespace MWGui
                 Send an ID_OBJECT_PLACE packet every time an object is dropped into the world from the inventory
                 screen, then delete it and wait for the server to send it back with a unique mpNum of its own
             */
-            if (!mwmp::Main::isInitialized())
-                MWBase::Environment::get().getLuaManager()->itemDropped(dropped, player, placed);
-            else
+            if (mwmp::Main::isInitialized())
             {
                 // Lua's onDropped/onPlaced run when the server sends the item back (ObjectList::placeObjects)
                 mwmp::LuaSync::get().noteDrop(dropped.getCellRef().getRefId(), placed);

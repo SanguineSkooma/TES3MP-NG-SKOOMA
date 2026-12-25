@@ -3,6 +3,9 @@
 
 #include <components/lua/luastate.hpp>
 #include <components/lua/scriptscontainer.hpp>
+#include <components/lua/utilpackage.hpp>
+
+#include <osg/Vec3f>
 
 #include "object.hpp"
 
@@ -15,18 +18,9 @@ namespace MWLua
         GlobalScripts(LuaUtil::LuaState* lua)
             : LuaUtil::ScriptsContainer(lua, "Global")
         {
-            registerEngineHandlers({
-                &mObjectActiveHandlers,
-                &mActorActiveHandlers,
-                &mItemActiveHandlers,
-                &mNewGameHandlers,
-                &mPlayerAddedHandlers,
-                &mOnActivateHandlers,
-                &mOnUseItemHandlers,
-                &mOnNewExteriorHandlers,
-                &mOnDroppedHandlers, // tes3mp addition
-                &mOnPlacedHandlers, // tes3mp addition
-            });
+            registerEngineHandlers({ &mObjectActiveHandlers, &mActorActiveHandlers, &mItemActiveHandlers,
+                &mNewGameHandlers, &mPlayerAddedHandlers, &mOnActivateHandlers, &mOnUseItemHandlers,
+                &mOnNewExteriorHandlers, &mOnDroppedHandlers, &mOnPlacedHandlers, &mOnProjectileHit });
         }
 
         void newGameStarted() { callEngineHandlers(mNewGameHandlers); }
@@ -54,26 +48,38 @@ namespace MWLua
         {
             callEngineHandlers(mOnActivateHandlers, obj, actor);
         }
+        void onPlaced(
+            const GObject& obj, const GObject& actor, const osg::Vec3f& position, const LuaUtil::TransformQ& rotation)
+        {
+            callEngineHandlers(mOnPlacedHandlers, obj, actor, position, rotation);
+        }
+        void onDropped(
+            const GObject& obj, const GObject& actor, const osg::Vec3f& position, const LuaUtil::TransformQ& rotation)
+        {
+            callEngineHandlers(mOnDroppedHandlers, obj, actor, position, rotation);
+        }
         void onUseItem(const GObject& obj, const GObject& actor, bool force)
         {
             callEngineHandlers(mOnUseItemHandlers, obj, actor, force);
         }
         void onNewExterior(const GCell& cell) { callEngineHandlers(mOnNewExteriorHandlers, cell); }
-        // tes3mp addition
-        void onDropped(const GObject& obj, const GObject& actor) { callEngineHandlers(mOnDroppedHandlers, obj, actor); }
-        void onPlaced(const GObject& obj, const GObject& actor) { callEngineHandlers(mOnPlacedHandlers, obj, actor); }
+        void onProjectileHit(const sol::table& projectile, const sol::table& hitResult)
+        {
+            callEngineHandlers(mOnProjectileHit, projectile, hitResult);
+        }
 
     private:
         EngineHandlerList mObjectActiveHandlers{ "onObjectActive" };
-        EngineHandlerList mOnDroppedHandlers{ "onDropped" }; // tes3mp addition
-        EngineHandlerList mOnPlacedHandlers{ "onPlaced" }; // tes3mp addition
         EngineHandlerList mActorActiveHandlers{ "onActorActive" };
         EngineHandlerList mItemActiveHandlers{ "onItemActive" };
         EngineHandlerList mNewGameHandlers{ "onNewGame" };
         EngineHandlerList mPlayerAddedHandlers{ "onPlayerAdded" };
         EngineHandlerList mOnActivateHandlers{ "onActivate" };
+        EngineHandlerList mOnDroppedHandlers{ "onDropped" };
+        EngineHandlerList mOnPlacedHandlers{ "onPlaced" };
         EngineHandlerList mOnUseItemHandlers{ "_onUseItem" };
         EngineHandlerList mOnNewExteriorHandlers{ "onNewExterior" };
+        EngineHandlerList mOnProjectileHit{ "_onProjectileHit" };
     };
 
 }

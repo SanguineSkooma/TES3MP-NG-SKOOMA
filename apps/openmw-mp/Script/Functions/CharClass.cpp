@@ -38,7 +38,7 @@ int CharClassFunctions::GetClassMajorAttribute(unsigned short pid, unsigned char
     if (slot > 1)
         throw std::invalid_argument("Incorrect attribute slot id");
 
-    return player->charClass.mData.mAttribute[slot];
+    return ESM::Attribute::refIdToIndex(player->charClass.mData.mAttribute[slot]);
 }
 
 int CharClassFunctions::GetClassSpecialization(unsigned short pid) noexcept
@@ -57,7 +57,7 @@ int CharClassFunctions::GetClassMajorSkill(unsigned short pid, unsigned char slo
     if (slot > 4)
         throw std::invalid_argument("Incorrect skill slot id");
 
-    return player->charClass.mData.mSkills[slot][1];
+    return ESM::Skill::refIdToIndex(player->charClass.mData.mMajorSkills[slot]);
 }
 
 int CharClassFunctions::GetClassMinorSkill(unsigned short pid, unsigned char slot)
@@ -68,7 +68,7 @@ int CharClassFunctions::GetClassMinorSkill(unsigned short pid, unsigned char slo
     if (slot > 4)
         throw std::invalid_argument("Incorrect skill slot id");
 
-    return player->charClass.mData.mSkills[slot][0];
+    return ESM::Skill::refIdToIndex(player->charClass.mData.mMinorSkills[slot]);
 }
 
 int CharClassFunctions::IsClassDefault(unsigned short pid) noexcept
@@ -109,7 +109,7 @@ void CharClassFunctions::SetClassMajorAttribute(unsigned short pid, unsigned cha
     if (slot > 1)
         throw std::invalid_argument("Incorrect attribute slot id");
 
-    player->charClass.mData.mAttribute[slot] = attrId;
+    player->charClass.mData.mAttribute[slot] = ESM::Attribute::indexToRefId(attrId);
 
 }
 void CharClassFunctions::SetClassSpecialization(unsigned short pid, int spec) noexcept
@@ -127,7 +127,7 @@ void CharClassFunctions::SetClassMajorSkill(unsigned short pid, unsigned char sl
     if (slot > 4)
         throw std::invalid_argument("Incorrect skill slot id");
 
-    player->charClass.mData.mSkills[slot][1] = skillId;
+    player->charClass.mData.mMajorSkills[slot] = ESM::Skill::indexToRefId(skillId);
 }
 void CharClassFunctions::SetClassMinorSkill(unsigned short pid, unsigned char slot, int skillId)
 {
@@ -137,7 +137,7 @@ void CharClassFunctions::SetClassMinorSkill(unsigned short pid, unsigned char sl
     if (slot > 4)
         throw std::invalid_argument("Incorrect skill slot id");
 
-    player->charClass.mData.mSkills[slot][0] = skillId;
+    player->charClass.mData.mMinorSkills[slot] = ESM::Skill::indexToRefId(skillId);
 }
 
 void CharClassFunctions::SendClass(unsigned short pid) noexcept

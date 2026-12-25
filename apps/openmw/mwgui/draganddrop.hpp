@@ -34,6 +34,7 @@ namespace MWGui
             std::size_t count, bool playSound = true);
         void drop(ItemModel* targetModel, ItemView* targetView, bool playSound = true);
         void update();
+        void onItemConsumed();
         void onFrame();
 
         /*
@@ -47,6 +48,9 @@ namespace MWGui
         /*
             End of tes3mp change (minor)
         */
+
+    private:
+        void updateDraggedCount(std::size_t desiredCount);
     };
 
 }
