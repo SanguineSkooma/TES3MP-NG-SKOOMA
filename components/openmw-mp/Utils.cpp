@@ -5,6 +5,7 @@
 
 #include "Utils.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
@@ -133,9 +134,43 @@ ESM::ActiveEffect Utils::makeActiveEffect(const ESM::RefId &effectId, double mag
     return effect;
 }
 
+namespace
+{
+    std::vector<ESM::RefId> sModSkills;
+    constexpr std::size_t sMaxModSkills = 200; // indexes are sent as bytes
+    constexpr std::size_t sMaxSkillIdSize = 128;
+}
+
+int Utils::getSkillCount()
+{
+    return ESM::Skill::Length + static_cast<int>(sModSkills.size());
+}
+
+ESM::RefId Utils::getSkillId(int skillIndex)
+{
+    if (skillIndex >= ESM::Skill::Length && skillIndex < getSkillCount())
+        return sModSkills[skillIndex - ESM::Skill::Length];
+    return ESM::Skill::indexToRefId(skillIndex);
+}
+
+int Utils::registerSkill(const ESM::RefId &skillId)
+{
+    const int index = ESM::Skill::refIdToIndex(skillId);
+    if (index >= 0)
+        return index;
+    const auto found = std::find(sModSkills.begin(), sModSkills.end(), skillId);
+    if (found != sModSkills.end())
+        return ESM::Skill::Length + static_cast<int>(found - sModSkills.begin());
+    if (!skillId.is<ESM::StringRefId>() || skillId.getRefIdString().size() > sMaxSkillIdSize
+        || sModSkills.size() >= sMaxModSkills)
+        return -1;
+    sModSkills.push_back(skillId);
+    return getSkillCount() - 1;
+}
+
 const char *Utils::getSkillName(int skillIndex)
 {
-    ESM::RefId id = ESM::Skill::indexToRefId(skillIndex);
+    ESM::RefId id = getSkillId(skillIndex);
     return id.empty() ? nullptr : id.getRefIdString().c_str();
 }
 

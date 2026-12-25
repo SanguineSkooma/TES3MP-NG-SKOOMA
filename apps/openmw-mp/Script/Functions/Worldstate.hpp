@@ -188,23 +188,23 @@ public:
     /**
     * \brief Get the current weather in the read worldstate.
     *
-    * \return The current weather.
+    * \return The current weather's ID, or an empty string.
     */
-    static int GetWeatherCurrent() noexcept;
+    static const char *GetWeatherCurrent() noexcept;
 
     /**
     * \brief Get the next weather in the read worldstate.
     *
-    * \return The next weather.
+    * \return The next weather's ID, or an empty string.
     */
-    static int GetWeatherNext() noexcept;
+    static const char *GetWeatherNext() noexcept;
 
     /**
     * \brief Get the queued weather in the read worldstate.
     *
-    * \return The queued weather.
+    * \return The queued weather's ID, or an empty string.
     */
-    static int GetWeatherQueued() noexcept;
+    static const char *GetWeatherQueued() noexcept;
 
     /**
     * \brief Get the transition factor of the weather in the read worldstate.
@@ -305,26 +305,26 @@ public:
     /**
     * \brief Set the current weather in the write-only worldstate stored on the server.
     *
-    * \param currentWeather The current weather.
+    * \param currentWeather The current weather's ID, or a number for one of Morrowind's own.
     * \return void
     */
-    static void SetWeatherCurrent(int currentWeather) noexcept;
+    static void SetWeatherCurrent(const char* currentWeather) noexcept;
 
     /**
     * \brief Set the next weather in the write-only worldstate stored on the server.
     *
-    * \param nextWeather The next weather.
+    * \param nextWeather The next weather's ID, or a number for one of Morrowind's own.
     * \return void
     */
-    static void SetWeatherNext(int nextWeather) noexcept;
+    static void SetWeatherNext(const char* nextWeather) noexcept;
 
     /**
     * \brief Set the queued weather in the write-only worldstate stored on the server.
     *
-    * \param queuedWeather The queued weather.
+    * \param queuedWeather The queued weather's ID, or a number for one of Morrowind's own.
     * \return void
     */
-    static void SetWeatherQueued(int queuedWeather) noexcept;
+    static void SetWeatherQueued(const char* queuedWeather) noexcept;
 
     /**
     * \brief Set the transition factor for the weather in the write-only worldstate stored on the server.

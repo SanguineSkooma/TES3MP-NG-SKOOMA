@@ -7,10 +7,23 @@
 #include <fstream>
 
 #include <apps/openmw-mp/Utils.hpp>
+#include <components/esm3/loadregn.hpp>
+#include <components/openmw-mp/Utils.hpp>
 
 #include "Worldstate.hpp"
 
 using namespace mwmp;
+
+namespace
+{
+    // Weathers are ids like "ashstorm"; server scripts may still give the numbers of Morrowind's own
+    std::string toWeatherId(std::string id)
+    {
+        if (id.empty() || id.find_first_not_of("-0123456789") != std::string::npos)
+            return id;
+        return ::Utils::refIdToString(ESM::Weather::indexToRefId(std::atoi(id.c_str())));
+    }
+}
 
 BaseWorldstate *WorldstateFunctions::readWorldstate;
 BaseWorldstate WorldstateFunctions::writeWorldstate;
@@ -70,19 +83,19 @@ const char *WorldstateFunctions::GetWeatherRegion() noexcept
     return readWorldstate->weather.region.c_str();
 }
 
-int WorldstateFunctions::GetWeatherCurrent() noexcept
+const char *WorldstateFunctions::GetWeatherCurrent() noexcept
 {
-    return readWorldstate->weather.currentWeather;
+    return readWorldstate->weather.currentWeather.c_str();
 }
 
-int WorldstateFunctions::GetWeatherNext() noexcept
+const char *WorldstateFunctions::GetWeatherNext() noexcept
 {
-    return readWorldstate->weather.nextWeather;
+    return readWorldstate->weather.nextWeather.c_str();
 }
 
-int WorldstateFunctions::GetWeatherQueued() noexcept
+const char *WorldstateFunctions::GetWeatherQueued() noexcept
 {
-    return readWorldstate->weather.queuedWeather;
+    return readWorldstate->weather.queuedWeather.c_str();
 }
 
 double WorldstateFunctions::GetWeatherTransitionFactor() noexcept
@@ -140,19 +153,19 @@ void WorldstateFunctions::SetWeatherForceState(bool forceState) noexcept
     writeWorldstate.forceWeather = forceState;
 }
 
-void WorldstateFunctions::SetWeatherCurrent(int currentWeather) noexcept
+void WorldstateFunctions::SetWeatherCurrent(const char* currentWeather) noexcept
 {
-    writeWorldstate.weather.currentWeather = currentWeather;
+    writeWorldstate.weather.currentWeather = toWeatherId(currentWeather);
 }
 
-void WorldstateFunctions::SetWeatherNext(int nextWeather) noexcept
+void WorldstateFunctions::SetWeatherNext(const char* nextWeather) noexcept
 {
-    writeWorldstate.weather.nextWeather = nextWeather;
+    writeWorldstate.weather.nextWeather = toWeatherId(nextWeather);
 }
 
-void WorldstateFunctions::SetWeatherQueued(int queuedWeather) noexcept
+void WorldstateFunctions::SetWeatherQueued(const char* queuedWeather) noexcept
 {
-    writeWorldstate.weather.queuedWeather = queuedWeather;
+    writeWorldstate.weather.queuedWeather = toWeatherId(queuedWeather);
 }
 
 void WorldstateFunctions::SetWeatherTransitionFactor(double transitionFactor) noexcept

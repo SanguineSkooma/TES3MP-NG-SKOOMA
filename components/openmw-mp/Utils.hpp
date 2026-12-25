@@ -61,6 +61,14 @@ namespace Utils
     ESM::ActiveEffect makeActiveEffect(const ESM::RefId &effectId, double magnitude, double duration, double timeLeft, int effectIndex);
     bool effectTargetsSkill(const ESM::RefId &effectId);
     bool effectTargetsAttribute(const ESM::RefId &effectId);
+    /*
+        Mods can add skills, which have no index of their own. Each process numbers the ones it comes across from
+        ESM::Skill::Length up; between processes they travel by id (see PacketPlayerSkill).
+    */
+    int getSkillCount();
+    ESM::RefId getSkillId(int skillIndex);
+    // The skill's index, numbering a new one; -1 for ids that can't be a skill's
+    int registerSkill(const ESM::RefId &skillId);
     // Skill and attribute names in their usual capitalization ("Block", "Strength"), or nullptr for bad indexes
     const char *getSkillName(int skillIndex);
     const char *getAttributeName(int attributeIndex);

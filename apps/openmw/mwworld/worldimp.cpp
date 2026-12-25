@@ -2549,8 +2549,8 @@ namespace MWWorld
         }
     }
 
-    void World::setRegionWeather(const ESM::RefId& region, const int currentWeather, const int nextWeather,
-        const int queuedWeather, const float transitionFactor, bool force)
+    void World::setRegionWeather(const ESM::RefId& region, const ESM::RefId& currentWeather,
+        const ESM::RefId& nextWeather, const ESM::RefId& queuedWeather, const float transitionFactor, bool force)
     {
         mWeatherManager->setRegionWeather(region, currentWeather, nextWeather, queuedWeather, transitionFactor, force);
     }

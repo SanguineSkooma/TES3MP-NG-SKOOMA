@@ -8,6 +8,12 @@
 #include <osg/Vec3f>
 
 
+namespace ESM
+{
+    class RefId;
+    struct NpcStats;
+}
+
 namespace MechanicsHelper
 {
     osg::Vec3f getLinearInterpolation(osg::Vec3f start, osg::Vec3f end, float percent);
@@ -16,6 +22,9 @@ namespace MechanicsHelper
     void spawnLeveledCreatures(MWWorld::CellStore* cellStore);
 
     bool isUsingRangedWeapon(const MWWorld::Ptr& ptr);
+
+    // Whether a skill can be taken from a player's data: one added by a mod may be missing there, or from this game
+    bool isSharedSkill(const ESM::RefId& skillId, const ESM::NpcStats& npcStats);
 
     mwmp::Attack *getLocalAttack(const MWWorld::Ptr& ptr);
     mwmp::Attack *getDedicatedAttack(const MWWorld::Ptr& ptr);

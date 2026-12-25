@@ -6,6 +6,7 @@
     {"GetSkillCount",           StatsFunctions::GetSkillCount},\
     {"GetAttributeId",          StatsFunctions::GetAttributeId},\
     {"GetSkillId",              StatsFunctions::GetSkillId},\
+    {"RegisterSkill",           StatsFunctions::RegisterSkill},\
     {"GetAttributeName",        StatsFunctions::GetAttributeName},\
     {"GetSkillName",            StatsFunctions::GetSkillName},\
     \
@@ -122,6 +123,16 @@ public:
     * \return The ID of the skill.
     */
     static int GetSkillId(const char *name) noexcept;
+
+    /**
+    * \brief Get the ID of a skill, adding it if the server doesn't know it yet.
+    *
+    * Skills added by mods have an ID that is only valid until the server stops, so save them by name.
+    *
+    * \param name The name of the skill.
+    * \return The ID of the skill, or -1 if the name can't be a skill's.
+    */
+    static int RegisterSkill(const char *name) noexcept;
 
     /**
     * \brief Get the name of the attribute with a certain numerical ID.

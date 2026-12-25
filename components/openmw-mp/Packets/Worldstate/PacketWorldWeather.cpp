@@ -15,8 +15,8 @@ void PacketWorldWeather::Packet(RakNet::BitStream *newBitstream, bool send)
 
     RW(worldstate->forceWeather, send);
     RW(worldstate->weather.region, send, true);
-    RW(worldstate->weather.currentWeather, send);
-    RW(worldstate->weather.nextWeather, send);
-    RW(worldstate->weather.queuedWeather, send);
+    RW(worldstate->weather.currentWeather, send, true);
+    RW(worldstate->weather.nextWeather, send, true);
+    RW(worldstate->weather.queuedWeather, send, true);
     RW(worldstate->weather.transitionFactor, send);
 }

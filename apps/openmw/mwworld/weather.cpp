@@ -661,28 +661,6 @@ namespace MWWorld
         throw std::runtime_error("Weather " + id.toDebugString() + " not found");
     }
 
-    /*
-        Start of tes3mp addition
-    */
-    ESM::RefId WeatherStore::mpFromNumber(int number) const
-    {
-        if (number < 0)
-            return {};
-        for (const auto& [id, weather] : mStatic)
-            if (weather.mScriptId == number)
-                return id;
-        return {};
-    }
-
-    int WeatherStore::mpToNumber(ESM::RefId id) const
-    {
-        const Weather* weather = id.empty() ? nullptr : search(id);
-        return weather == nullptr ? -1 : weather->mScriptId;
-    }
-    /*
-        End of tes3mp addition
-    */
-
     Weather* WeatherStore::search(ESM::RefId id)
     {
         const auto* self = this;
@@ -877,12 +855,16 @@ namespace MWWorld
         Make it possible to set a specific weather state for a region from elsewhere
         in the code
     */
-    void WeatherManager::setRegionWeather(const ESM::RefId& region, const int currentWeather, const int nextWeather,
-        const int queuedWeather, const float transitionFactor, bool force)
+    void WeatherManager::setRegionWeather(const ESM::RefId& region, const ESM::RefId& currentWeather,
+        const ESM::RefId& nextWeather, const ESM::RefId& queuedWeather, const float transitionFactor, bool force)
     {
-        const ESM::RefId current = mWeatherStore->mpFromNumber(currentWeather);
-        const ESM::RefId next = mWeatherStore->mpFromNumber(nextWeather);
-        const ESM::RefId queued = mWeatherStore->mpFromNumber(queuedWeather);
+        // A weather from a mod this client doesn't have is left out
+        const auto known = [this](const ESM::RefId& id) {
+            return !id.empty() && mWeatherStore->search(id) != nullptr ? id : ESM::RefId();
+        };
+        const ESM::RefId current = known(currentWeather);
+        const ESM::RefId next = known(nextWeather);
+        const ESM::RefId queued = known(queuedWeather);
 
         // Only ever force weather if we are in the correct region for it
         if (region == mCurrentRegion)
@@ -923,8 +905,8 @@ namespace MWWorld
     void WeatherManager::sendWeather()
     {
         mwmp::Worldstate* worldstate = mwmp::Main::get().getNetworking()->getWorldstate();
-        worldstate->sendWeather(Utils::refIdToString(mCurrentRegion), mWeatherStore->mpToNumber(mCurrentWeather),
-            mWeatherStore->mpToNumber(mNextWeather), mWeatherStore->mpToNumber(mQueuedWeather), mTransitionFactor);
+        worldstate->sendWeather(Utils::refIdToString(mCurrentRegion), Utils::refIdToString(mCurrentWeather),
+            Utils::refIdToString(mNextWeather), Utils::refIdToString(mQueuedWeather), mTransitionFactor);
     }
 
     void WeatherManager::shareScriptedWeather(const ESM::RefId& regionID)
@@ -938,7 +920,7 @@ namespace MWWorld
         if (it->first == mCurrentRegion && mWeatherCreationState)
             return;
 
-        const int weather = mWeatherStore->mpToNumber(it->second.getWeather(*mWeatherStore));
+        const ESM::RefId weather = it->second.getWeather(*mWeatherStore);
         const auto now = std::chrono::steady_clock::now();
         const auto [last, inserted] = mScriptedWeather.try_emplace(regionID, weather, now);
         if (!inserted && last->second.first == weather && now - last->second.second < std::chrono::seconds(30))
@@ -951,7 +933,7 @@ namespace MWWorld
                 sendWeather();
             else
                 mwmp::Main::get().getNetworking()->getWorldstate()->sendWeather(
-                    Utils::refIdToString(regionID), weather, -1, -1, 0.f);
+                    Utils::refIdToString(regionID), Utils::refIdToString(weather), {}, {}, 0.f);
         });
     }
     /*

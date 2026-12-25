@@ -258,10 +258,13 @@ void DedicatedPlayer::setSkills()
     MWMechanics::NpcStats *ptrNpcStats = &ptr.getClass().getNpcStats(ptr);
     MWMechanics::SkillValue skillValue;
 
-    for (int i = 0; i < 27; ++i)
+    for (int i = 0; i < Utils::getSkillCount(); ++i)
     {
-        skillValue.readState(npcStats.mSkills[ESM::Skill::indexToRefId(i)]);
-        ptrNpcStats->setSkill(ESM::Skill::indexToRefId(i), skillValue);
+        const ESM::RefId skillId = Utils::getSkillId(i);
+        if (!MechanicsHelper::isSharedSkill(skillId, npcStats))
+            continue;
+        skillValue.readState(npcStats.mSkills[skillId]);
+        ptrNpcStats->setSkill(skillId, skillValue);
     }
 }
 

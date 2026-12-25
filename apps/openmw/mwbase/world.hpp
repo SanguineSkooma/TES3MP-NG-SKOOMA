@@ -201,8 +201,8 @@ namespace MWBase
             Make it possible to set a specific weather state for a region from elsewhere
             in the code, and to control and report whether this client creates weather
         */
-        virtual void setRegionWeather(const ESM::RefId& region, const int currentWeather, const int nextWeather,
-            const int queuedWeather, const float transitionFactor, bool force)
+        virtual void setRegionWeather(const ESM::RefId& region, const ESM::RefId& currentWeather,
+            const ESM::RefId& nextWeather, const ESM::RefId& queuedWeather, const float transitionFactor, bool force)
             = 0;
         virtual bool getWeatherCreationState() = 0;
         virtual void setWeatherCreationState(bool state) = 0;

@@ -187,6 +187,13 @@ void MechanicsHelper::sendObjectLock(const MWWorld::Ptr& ptr, int lockLevel)
     objectList->sendObjectLock();
 }
 
+bool MechanicsHelper::isSharedSkill(const ESM::RefId& skillId, const ESM::NpcStats& npcStats)
+{
+    return ESM::Skill::refIdToIndex(skillId) >= 0
+        || (npcStats.mSkills.contains(skillId)
+            && MWBase::Environment::get().getESMStore()->get<ESM::Skill>().search(skillId) != nullptr);
+}
+
 bool MechanicsHelper::isUsingRangedWeapon(const MWWorld::Ptr& ptr)
 {
     if (ptr.getClass().hasInventoryStore(ptr))

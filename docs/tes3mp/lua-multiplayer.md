@@ -288,6 +288,16 @@ tell players from NPCs, send them events (delivered to their own client) and tar
 still refuse other players. Mod NPC scripts don't start on other players' characters, and `object:addScript` on
 them does nothing: their own client runs their character's scripts.
 
+## Skills and weathers added by mods
+
+Skills and weathers that LOAD scripts add with `openmw.content` are shared by id. A player's level and progress in such
+a skill are sent, relayed and saved like those of Morrowind's skills, so `types.NPC.stats.skills.<id>(player)` works
+for other players too. A client without the mod ignores them. On the server they have an index from 27 up that is only
+valid until it stops (`tes3mp.RegisterSkill(name)`), so server scripts should save them by name.
+
+`tes3mp.GetWeatherCurrent()`, `GetWeatherNext()` and `GetWeatherQueued()` return weather ids such as "ashstorm", or an
+empty string; the `Set` functions take ids, and still accept the numbers of Morrowind's own weathers.
+
 ## Records created by Lua
 
 `world.createRecord` records are shared: the creating client sends the record to the server as an ESM file (a

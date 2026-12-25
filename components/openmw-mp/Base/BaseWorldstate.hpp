@@ -347,9 +347,10 @@ namespace mwmp
     struct Weather
     {
         std::string region;
-        int currentWeather;
-        int nextWeather;
-        int queuedWeather;
+        // Ids, so weathers added by mods work; empty for none
+        std::string currentWeather;
+        std::string nextWeather;
+        std::string queuedWeather;
         float transitionFactor;
     };
 

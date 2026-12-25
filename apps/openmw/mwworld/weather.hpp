@@ -380,16 +380,6 @@ namespace MWWorld
         const Weather* search(ESM::RefId id) const;
         const Weather* find(ESM::RefId id) const;
         Weather* search(ESM::RefId id);
-        /*
-            Start of tes3mp addition
-
-            The network, the server and mwscript know weathers by number
-        */
-        ESM::RefId mpFromNumber(int number) const;
-        int mpToNumber(ESM::RefId id) const;
-        /*
-            End of tes3mp addition
-        */
 
         Weather* insertStatic(const Weather& item);
         void eraseStatic(ESM::RefId id);
@@ -422,8 +412,8 @@ namespace MWWorld
             Make it possible to set a specific weather state for a region from elsewhere
             in the code
         */
-        void setRegionWeather(const ESM::RefId& region, const int currentWeather, const int nextWeather,
-            const int queuedWeather, const float transitionFactor, bool force);
+        void setRegionWeather(const ESM::RefId& region, const ESM::RefId& currentWeather,
+            const ESM::RefId& nextWeather, const ESM::RefId& queuedWeather, const float transitionFactor, bool force);
 
         /*
             Make it possible to check whether the local WeatherManager has the
@@ -526,7 +516,7 @@ namespace MWWorld
         */
         bool mWeatherCreationState = false;
         // The weather scripts set last, and when: every client may run the same script, more than once
-        std::map<ESM::RefId, std::pair<int, std::chrono::steady_clock::time_point>> mScriptedWeather;
+        std::map<ESM::RefId, std::pair<ESM::RefId, std::chrono::steady_clock::time_point>> mScriptedWeather;
         /*
             End of tes3mp addition
         */

@@ -348,17 +348,22 @@ void LocalPlayer::updateSkills(bool forceUpdate)
     MWWorld::Ptr ptrPlayer = getPlayerPtr();
     const MWMechanics::NpcStats &ptrNpcStats = ptrPlayer.getClass().getNpcStats(ptrPlayer);
 
-    for (int i = 0; i < 27; ++i)
+    for (const ESM::Skill &skill : MWBase::Environment::get().getESMStore()->get<ESM::Skill>())
     {
+        const int i = Utils::registerSkill(skill.mId);
+        if (i < 0)
+            continue;
+        const MWMechanics::SkillValue &value = ptrNpcStats.getSkill(skill.mId);
+        ESM::StatState<float> &sent = npcStats.mSkills[skill.mId];
         // Update a skill if its base value has changed at all or its progress has changed enough
-        if (ptrNpcStats.getSkill(ESM::Skill::indexToRefId(i)).getBase() != npcStats.mSkills[ESM::Skill::indexToRefId(i)].mBase ||
-            ptrNpcStats.getSkill(ESM::Skill::indexToRefId(i)).getModifier() != npcStats.mSkills[ESM::Skill::indexToRefId(i)].mMod ||
-            ptrNpcStats.getSkill(ESM::Skill::indexToRefId(i)).getDamage() != npcStats.mSkills[ESM::Skill::indexToRefId(i)].mDamage ||
-            abs(ptrNpcStats.getSkill(ESM::Skill::indexToRefId(i)).getProgress() - npcStats.mSkills[ESM::Skill::indexToRefId(i)].mProgress) > 0.75 ||
+        if (value.getBase() != sent.mBase ||
+            value.getModifier() != sent.mMod ||
+            value.getDamage() != sent.mDamage ||
+            abs(value.getProgress() - sent.mProgress) > 0.75 ||
             forceUpdate)
         {
             skillIndexChanges.push_back(i);
-            ptrNpcStats.getSkill(ESM::Skill::indexToRefId(i)).writeState(npcStats.mSkills[ESM::Skill::indexToRefId(i)]);
+            value.writeState(sent);
         }
     }
 
@@ -1069,29 +1074,34 @@ void LocalPlayer::setSkills()
     MWMechanics::NpcStats *ptrNpcStats = &ptrPlayer.getClass().getNpcStats(ptrPlayer);
     MWMechanics::SkillValue skillValue;
 
-    for (int skillIndex = 0; skillIndex < 27; ++skillIndex)
+    for (int skillIndex = 0; skillIndex < Utils::getSkillCount(); ++skillIndex)
     {
+        const ESM::RefId skillId = Utils::getSkillId(skillIndex);
+        // Mods' skills this game doesn't have, or the server hasn't sent
+        if (!MechanicsHelper::isSharedSkill(skillId, npcStats))
+            continue;
+
         // If the server wants to clear our skill's non-zero modifier, we need to remove
         // the spell effect causing it, to avoid an infinite loop where the effect keeps resetting
         // the modifier
-        if (npcStats.mSkills[ESM::Skill::indexToRefId(skillIndex)].mMod == 0 && ptrNpcStats->getSkill(ESM::Skill::indexToRefId(skillIndex)).getModifier() > 0)
+        if (npcStats.mSkills[skillId].mMod == 0 && ptrNpcStats->getSkill(skillId).getModifier() > 0)
         {
             ptrNpcStats->getActiveSpells().purgeEffect(ptrPlayer, ESM::MagicEffect::FortifySkill,
-                ESM::Skill::indexToRefId(skillIndex));
+                skillId);
             MWBase::Environment::get().getMechanicsManager()->updateMagicEffects(ptrPlayer);
 
             // Is the modifier for this skill still higher than 0? If so, unequip items that
             // fortify the skill
-            if (ptrNpcStats->getSkill(ESM::Skill::indexToRefId(skillIndex)).getModifier() > 0)
+            if (ptrNpcStats->getSkill(skillId).getModifier() > 0)
             {
                 MechanicsHelper::unequipItemsByEffect(ptrPlayer, ESM::Enchantment::ConstantEffect, ESM::MagicEffect::FortifySkill,
-                    ESM::RefId(), ESM::Skill::indexToRefId(skillIndex));
+                    ESM::RefId(), skillId);
                 mwmp::Main::get().getGUIController()->refreshGuiMode(MWGui::GM_Inventory);
             }
         }
 
-        skillValue.readState(npcStats.mSkills[ESM::Skill::indexToRefId(skillIndex)]);
-        ptrNpcStats->setSkill(ESM::Skill::indexToRefId(skillIndex), skillValue);
+        skillValue.readState(npcStats.mSkills[skillId]);
+        ptrNpcStats->setSkill(skillId, skillValue);
     }
 }
 

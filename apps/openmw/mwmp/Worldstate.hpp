@@ -28,7 +28,8 @@ namespace mwmp
         // isShared: the variable is about the world, according to the scripts that use it
         void sendClientGlobal(const std::string& id, int variableType, double value, bool isShared);
         void sendMapExplored(int cellX, int cellY, const std::vector<char>& imageData);
-        void sendWeather(std::string region, int currentWeather, int nextWeather, int queuedWeather, float transitionFactor);
+        void sendWeather(std::string region, std::string currentWeather, std::string nextWeather, std::string queuedWeather,
+            float transitionFactor);
 
         void sendEnchantmentRecord(const ESM::Enchantment* enchantment);
         void sendPotionRecord(const ESM::Potion* potion, unsigned int quantity);

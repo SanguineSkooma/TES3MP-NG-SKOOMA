@@ -19,7 +19,7 @@ int StatsFunctions::GetAttributeCount() noexcept
 
 int StatsFunctions::GetSkillCount() noexcept
 {
-    return ESM::Skill::Length;
+    return Utils::getSkillCount();
 }
 
 int StatsFunctions::GetAttributeId(const char *name) noexcept
@@ -37,7 +37,7 @@ int StatsFunctions::GetAttributeId(const char *name) noexcept
 
 int StatsFunctions::GetSkillId(const char *name) noexcept
 {
-    for (int x = 0; x < ESM::Skill::Length; x++)
+    for (int x = 0; x < Utils::getSkillCount(); x++)
     {
         if (Misc::StringUtils::ciEqual(name, Utils::getSkillName(x)))
         {
@@ -46,6 +46,11 @@ int StatsFunctions::GetSkillId(const char *name) noexcept
     }
 
     return -1;
+}
+
+int StatsFunctions::RegisterSkill(const char *name) noexcept
+{
+    return Utils::registerSkill(Utils::toRefId(name));
 }
 
 const char *StatsFunctions::GetAttributeName(unsigned short attributeId) noexcept
@@ -58,7 +63,7 @@ const char *StatsFunctions::GetAttributeName(unsigned short attributeId) noexcep
 
 const char *StatsFunctions::GetSkillName(unsigned short skillId) noexcept
 {
-    if (skillId >= ESM::Skill::Length)
+    if (skillId >= Utils::getSkillCount())
         return "invalid";
 
     return Utils::getSkillName(skillId);
@@ -223,10 +228,10 @@ int StatsFunctions::GetSkillBase(unsigned short pid, unsigned short skillId) noe
     Player *player;
     GET_PLAYER(pid, player, 0);
 
-    if (skillId >= ESM::Skill::Length)
+    if (skillId >= Utils::getSkillCount())
         return 0;
 
-    return player->npcStats.mSkills[ESM::Skill::indexToRefId(skillId)].mBase;
+    return player->npcStats.mSkills[Utils::getSkillId(skillId)].mBase;
 }
 
 int StatsFunctions::GetSkillModifier(unsigned short pid, unsigned short skillId) noexcept
@@ -234,10 +239,10 @@ int StatsFunctions::GetSkillModifier(unsigned short pid, unsigned short skillId)
     Player *player;
     GET_PLAYER(pid, player, 0);
 
-    if (skillId >= ESM::Skill::Length)
+    if (skillId >= Utils::getSkillCount())
         return 0;
 
-    return player->npcStats.mSkills[ESM::Skill::indexToRefId(skillId)].mMod;
+    return player->npcStats.mSkills[Utils::getSkillId(skillId)].mMod;
 }
 
 double StatsFunctions::GetSkillDamage(unsigned short pid, unsigned short skillId) noexcept
@@ -245,10 +250,10 @@ double StatsFunctions::GetSkillDamage(unsigned short pid, unsigned short skillId
     Player *player;
     GET_PLAYER(pid, player, 0);
 
-    if (skillId >= ESM::Skill::Length)
+    if (skillId >= Utils::getSkillCount())
         return 0;
 
-    return player->npcStats.mSkills[ESM::Skill::indexToRefId(skillId)].mDamage;
+    return player->npcStats.mSkills[Utils::getSkillId(skillId)].mDamage;
 }
 
 double StatsFunctions::GetSkillProgress(unsigned short pid, unsigned short skillId) noexcept
@@ -256,10 +261,10 @@ double StatsFunctions::GetSkillProgress(unsigned short pid, unsigned short skill
     Player *player;
     GET_PLAYER(pid, player, 0.0f);
 
-    if (skillId >= ESM::Skill::Length)
+    if (skillId >= Utils::getSkillCount())
         return 0;
 
-    return player->npcStats.mSkills[ESM::Skill::indexToRefId(skillId)].mProgress;
+    return player->npcStats.mSkills[Utils::getSkillId(skillId)].mProgress;
 }
 
 int StatsFunctions::GetSkillIncrease(unsigned short pid, unsigned int attributeId) noexcept
@@ -495,10 +500,10 @@ void StatsFunctions::SetSkillBase(unsigned short pid, unsigned short skillId, in
     Player *player;
     GET_PLAYER(pid, player,);
 
-    if (skillId >= ESM::Skill::Length)
+    if (skillId >= Utils::getSkillCount())
         return;
 
-    player->npcStats.mSkills[ESM::Skill::indexToRefId(skillId)].mBase = value;
+    player->npcStats.mSkills[Utils::getSkillId(skillId)].mBase = value;
 
     if (!Utils::vectorContains(player->skillIndexChanges, skillId))
         player->skillIndexChanges.push_back(skillId);
@@ -509,10 +514,10 @@ void StatsFunctions::ClearSkillModifier(unsigned short pid, unsigned short skill
     Player *player;
     GET_PLAYER(pid, player,);
 
-    if (skillId >= ESM::Skill::Length)
+    if (skillId >= Utils::getSkillCount())
         return;
 
-    player->npcStats.mSkills[ESM::Skill::indexToRefId(skillId)].mMod = 0;
+    player->npcStats.mSkills[Utils::getSkillId(skillId)].mMod = 0;
 
     if (!Utils::vectorContains(player->skillIndexChanges, skillId))
         player->skillIndexChanges.push_back(skillId);
@@ -523,10 +528,10 @@ void StatsFunctions::SetSkillDamage(unsigned short pid, unsigned short skillId, 
     Player *player;
     GET_PLAYER(pid, player, );
 
-    if (skillId >= ESM::Skill::Length)
+    if (skillId >= Utils::getSkillCount())
         return;
 
-    player->npcStats.mSkills[ESM::Skill::indexToRefId(skillId)].mDamage = value;
+    player->npcStats.mSkills[Utils::getSkillId(skillId)].mDamage = value;
 
     if (!Utils::vectorContains(player->skillIndexChanges, skillId))
         player->skillIndexChanges.push_back(skillId);
@@ -537,10 +542,10 @@ void StatsFunctions::SetSkillProgress(unsigned short pid, unsigned short skillId
     Player *player;
     GET_PLAYER(pid, player, );
 
-    if (skillId >= ESM::Skill::Length)
+    if (skillId >= Utils::getSkillCount())
         return;
 
-    player->npcStats.mSkills[ESM::Skill::indexToRefId(skillId)].mProgress = value;
+    player->npcStats.mSkills[Utils::getSkillId(skillId)].mProgress = value;
 
     if (!Utils::vectorContains(player->skillIndexChanges, skillId))
         player->skillIndexChanges.push_back(skillId);

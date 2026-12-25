@@ -265,8 +265,8 @@ namespace MWWorld
         void createGlobal(std::string_view name, ESM::VarType varType) override;
         Ptr searchPtrViaUniqueIndex(unsigned int refNum, unsigned int mpNum) override;
         void updatePtrsWithRefId(const ESM::RefId& refId) override;
-        void setRegionWeather(const ESM::RefId& region, const int currentWeather, const int nextWeather,
-            const int queuedWeather, const float transitionFactor, bool force) override;
+        void setRegionWeather(const ESM::RefId& region, const ESM::RefId& currentWeather,
+            const ESM::RefId& nextWeather, const ESM::RefId& queuedWeather, const float transitionFactor, bool force) override;
         bool getWeatherCreationState() override;
         void setWeatherCreationState(bool state) override;
         void sendWeather() override;
