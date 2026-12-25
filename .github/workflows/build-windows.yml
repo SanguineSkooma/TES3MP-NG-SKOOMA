@@ -1,9 +1,7 @@
 # Builds the Windows client and server
-name: Skate build
+name: build-windows
 
 on:
-  push:
-    branches: ['0.52']
   workflow_dispatch:
 
 jobs:
@@ -83,5 +81,5 @@ jobs:
 
     - uses: actions/upload-artifact@v6
       with:
-        name: TES3MP-NG-skate-0.52-win64
+        name: TES3MP-NG-SKOOMA-0.52-win64
         path: out/*
