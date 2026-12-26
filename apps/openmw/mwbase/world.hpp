@@ -80,6 +80,7 @@ namespace ESM
 namespace MWPhysics
 {
     class RayCastingResult;
+    class Dynamics;
     class RayCastingInterface;
 }
 
@@ -418,6 +419,9 @@ namespace MWBase
         virtual void updateAnimatedCollisionShape(const MWWorld::Ptr& ptr) = 0;
 
         virtual const MWPhysics::RayCastingInterface* getRayCasting() const = 0;
+
+        /// The rigid bodies
+        virtual MWPhysics::Dynamics& getDynamics() = 0;
 
         virtual bool castRenderingRay(MWPhysics::RayCastingResult& res, const osg::Vec3f& from, const osg::Vec3f& to,
             bool ignorePlayer, bool ignoreActors, bool ignoreTerrain, std::span<const MWWorld::Ptr> ignoreList = {})

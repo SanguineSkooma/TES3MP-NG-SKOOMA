@@ -246,6 +246,8 @@
 --   * `useAmbientLight` - boolean, vfx get a white ambient light attached in Morrowind. If false don't attach this. (default: true)
 --   * `autoTransform` - boolean, if true, the engine will auto-calculate the transform. (default: true)
 --   * `transform` - relative transform (openmw.util#Transform) applied to the vfx. If autoTransform is true this will be applied on top of it.
+--   * `gear` - boolean, if true it's something the actor wears: it's kept outside of their body and clothes as they move, and swings a little. Needs a `boneName`, and the setting "gear collision". (default: false)
+--   * `swing` - number from 0 to 1, how much gear swings. (default: 0.4)
 --
 -- @usage local mgef = core.magic.effects.records[myEffectName]
 -- anim.addVfx(self, 'VFX_Hands', {boneName = 'Bip01 L Hand', particleTextureOverride = mgef.particle, loop = mgef.continuousVfx, vfxId = mgef.id..'_myuniquenamehere'})
@@ -295,6 +297,20 @@
 --   * `time` - a number: the approximate duration of the transition in seconds. The default is 0 (immediate).
 -- @usage -- Lean 30 degrees to the right
 -- anim.setBodyRotation(self, util.transform.rotate(math.rad(30), util.vector3(0, 1, 0)))
+
+---
+-- Make body parts, clothes, armor and weapons turn from their old model into their new one, instead of being swapped.
+-- It works for any two models. It counts for everything that changes on the actor for a while after the call, so call it
+-- right before changing the equipment. Call it with a time of 0 to stop waiting for changes. Can only be used on self.
+-- @function [parent=#animation] morphParts
+-- @param openmw.core#GameObject actor
+-- @param #table options Can contain:
+--
+--   * `time` - a number: how many seconds it takes. (default: 1)
+--   * `within` - a number: for how many seconds changes count. (default: 1)
+-- @usage -- Turn from one set of armor into another
+-- anim.morphParts(self, { time = 2 })
+-- types.Actor.setEquipment(self, equipment)
 
 ---
 -- Get the rotation set by @{openmw.animation#setBodyRotation}

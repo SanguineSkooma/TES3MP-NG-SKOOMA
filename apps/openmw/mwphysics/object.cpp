@@ -31,7 +31,7 @@ namespace MWPhysics
         mCollisionObject->setUserPointer(this);
         mShapeInstance->setLocalScaling(mScale);
         mTaskScheduler->addCollisionObject(mCollisionObject.get(), collisionType,
-            CollisionType_Actor | CollisionType_HeightMap | CollisionType_Projectile);
+            CollisionType_Actor | CollisionType_HeightMap | CollisionType_Projectile | CollisionType_Dynamic);
     }
 
     Object::~Object()

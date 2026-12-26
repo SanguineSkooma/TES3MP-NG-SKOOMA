@@ -19,6 +19,7 @@
 #include "menuscripts.hpp"
 #include "nearbybindings.hpp"
 #include "objectbindings.hpp"
+#include "physicsbindings.hpp"
 #include "postprocessingbindings.hpp"
 #include "soundbindings.hpp"
 #include "types/types.hpp"
@@ -63,6 +64,7 @@ namespace MWLua
             { "openmw.core", initCorePackage(context) },
             { "openmw.types", initTypesPackage(context) },
             { "openmw.nearby", initNearbyPackage(context) },
+            { "openmw.physics", initPhysicsPackage(context) },
         };
     }
 

@@ -2,6 +2,7 @@
 
 #include <osg/Depth>
 #include <osg/MatrixTransform>
+#include <osg/PolygonOffset>
 
 #include <osgUtil/CullVisitor>
 #include <osgUtil/RenderBin>
@@ -17,9 +18,13 @@
 #include <components/esm3/loadrace.hpp>
 #include <components/resource/resourcesystem.hpp>
 #include <components/resource/scenemanager.hpp>
+#include <components/sceneutil/bodyshell.hpp>
 #include <components/sceneutil/depth.hpp>
 #include <components/sceneutil/keyframe.hpp>
 #include <components/sceneutil/lightcommon.hpp>
+#include <components/sceneutil/riggeometry.hpp>
+#include <components/sceneutil/skeleton.hpp>
+#include <components/sceneutil/stump.hpp>
 #include <components/sceneutil/textkeymap.hpp>
 #include <components/sceneutil/userdata.hpp>
 #include <components/sceneutil/visitor.hpp>
@@ -45,6 +50,7 @@
 #include "renderbin.hpp"
 #include "renderingmanager.hpp"
 #include "rotatecontroller.hpp"
+#include "transparencyupdater.hpp"
 #include "vismask.hpp"
 
 namespace
@@ -437,6 +443,11 @@ namespace MWRender
     {
         mScabbard.reset();
         mHolsteredShield.reset();
+        mMorphs.clear();
+        mReplacedParts = {};
+        mWasReplaced = {};
+        mNewParts.clear();
+        mStoreReplaced = false;
         updateNpcBase();
 
         MWBase::Environment::get().getMechanicsManager()->forceStateUpdate(mPtr);
@@ -576,6 +587,180 @@ namespace MWRender
         if (!mObjectRoot.get())
             return;
 
+        mStoreReplaced = mMorphWithin > 0 && mViewMode == VM_Normal;
+        updatePartModels();
+        if (mStoreReplaced)
+            startMorph();
+        mStoreReplaced = false;
+
+        updateBodyShell();
+    }
+
+    void NpcAnimation::morphParts(float time, float within)
+    {
+        mMorphLength = time;
+        mMorphWithin = time > 0 ? within : 0;
+    }
+
+    void NpcAnimation::startMorph()
+    {
+        std::vector<PartHolderPtr> oldParts;
+        std::vector<osg::Node*> newNodes;
+        SceneUtil::Surface oldSurface;
+        SceneUtil::Surface newSurface;
+        std::vector<osg::Vec3f> places;
+        for (int i = 0; i < ESM::PRT_Count; ++i)
+        {
+            const bool wasReplaced = std::exchange(mWasReplaced[i], false);
+            PartHolderPtr old = std::move(mReplacedParts[i]);
+            PartHolderPtr& current = mObjectParts[i];
+            if (!wasReplaced && !mNewParts.contains(i))
+                continue;
+            if (old == nullptr && current == nullptr)
+                continue;
+            if (old != nullptr && current != nullptr && old->getModel() == current->getModel()
+                && old->getVariant() == current->getVariant())
+            {
+                // The same as before. It can still be changing from the last time, so it stays, except for what can
+                // have something attached to it.
+                if (i != ESM::PRT_Weapon && i != ESM::PRT_Shield)
+                    current = std::move(old);
+                continue;
+            }
+            if (const auto bone = mNodeMap.find(sPartList.at(static_cast<ESM::PartReferenceType>(i)));
+                bone != mNodeMap.end())
+            {
+                const osg::NodePathList paths = bone->second->getParentalNodePaths(mObjectRoot);
+                if (!paths.empty())
+                    places.push_back(osg::Vec3f(osg::computeLocalToWorld(paths.front()).getTrans()));
+            }
+            if (old != nullptr)
+            {
+                SceneUtil::addSurface(*old->getNode(), *mObjectRoot, oldSurface);
+                oldParts.push_back(std::move(old));
+            }
+            if (current != nullptr)
+            {
+                SceneUtil::addSurface(*current->getNode(), *mObjectRoot, newSurface);
+                newNodes.push_back(current->getNode());
+            }
+        }
+        mNewParts.clear();
+        if (oldParts.empty() && newNodes.empty())
+            return;
+
+        // What grows out of nothing, or shrinks into it, does so where it is attached
+        for (const osg::Vec3f& place : places)
+        {
+            if (oldParts.empty())
+                oldSurface.addTriangle(place, place, place);
+            if (newNodes.empty())
+                newSurface.addTriangle(place, place, place);
+        }
+
+        PartMorph& morph = mMorphs.emplace_back();
+        morph.mTime = 0;
+        morph.mLength = mMorphLength;
+        morph.mNewWeight = std::make_shared<float>(1.f);
+        morph.mOldWeight = std::make_shared<float>(0.f);
+        morph.mFade = new TransparencyUpdater(1.f, 1.f);
+        if (!oldSurface.empty())
+            for (osg::Node* node : newNodes)
+                morph.mMorphs.push_back(SceneUtil::morphInto(*node, *mObjectRoot, oldSurface, morph.mNewWeight));
+        for (const PartHolderPtr& part : oldParts)
+        {
+            if (!newSurface.empty())
+                morph.mMorphs.push_back(
+                    SceneUtil::morphInto(*part->getNode(), *mObjectRoot, newSurface, morph.mOldWeight));
+            // The old one lies right on top while it fades
+            const float towards = SceneUtil::AutoDepth::isReversed() ? 1.f : -1.f;
+            part->getNode()->addCullCallback(morph.mFade);
+            part->getNode()->getOrCreateStateSet()->setAttributeAndModes(
+                new osg::PolygonOffset(towards, towards * 4), osg::StateAttribute::ON | osg::StateAttribute::OVERRIDE);
+        }
+        morph.mOldParts = std::move(oldParts);
+    }
+
+    void NpcAnimation::updateMorphs(float duration)
+    {
+        mMorphWithin = std::max(0.f, mMorphWithin - duration);
+        for (PartMorph& morph : mMorphs)
+        {
+            morph.mTime += duration;
+            const float t = std::clamp(morph.mTime / morph.mLength, 0.f, 1.f);
+            const float eased = t * t * (3 - 2 * t);
+            *morph.mNewWeight = 1 - eased;
+            *morph.mOldWeight = eased;
+            morph.mFade->setAlpha(1.f, std::clamp(1.2f - 1.5f * t, 0.f, 1.f));
+        }
+        std::erase_if(mMorphs, [](PartMorph& morph) {
+            if (morph.mTime < morph.mLength)
+                return false;
+            morph.mMorphs.clear();
+            return true;
+        });
+    }
+
+    void NpcAnimation::updateBodyShell()
+    {
+        const auto setShell = [](osg::Node& node, const std::shared_ptr<const SceneUtil::BodyShell>& shell) {
+            class Visitor : public osg::NodeVisitor
+            {
+            public:
+                explicit Visitor(const std::shared_ptr<const SceneUtil::BodyShell>& shell)
+                    : osg::NodeVisitor(TRAVERSE_ALL_CHILDREN)
+                    , mShell(shell)
+                {
+                }
+
+                void apply(osg::Drawable& drawable) override
+                {
+                    if (SceneUtil::RigGeometry* rig = dynamic_cast<SceneUtil::RigGeometry*>(&drawable))
+                        rig->setBodyShell(mShell);
+                }
+
+            private:
+                const std::shared_ptr<const SceneUtil::BodyShell>& mShell;
+            };
+            Visitor visitor(shell);
+            node.accept(visitor);
+        };
+
+        if (mSkeleton == nullptr || mViewMode != VM_Normal || !Settings::game().mGearCollision)
+        {
+            setGearShell(nullptr);
+            return;
+        }
+
+        const PartHolder* skirt = mObjectParts[ESM::PRT_Skirt].get();
+        auto shell = std::make_shared<SceneUtil::BodyShell>(mSkeleton);
+        for (int i = 0; i < ESM::PRT_Count; ++i)
+            if (i != ESM::PRT_Skirt && i != ESM::PRT_Weapon && i != ESM::PRT_Shield && mObjectParts[i] != nullptr)
+                shell->addPart(*mObjectParts[i]->getNode());
+        shell->finish();
+        if (skirt == nullptr)
+        {
+            setGearShell(shell);
+            return;
+        }
+
+        // What hangs around the legs stays off them. The clothes above it have to follow, where they meet it.
+        setShell(*skirt->getNode(), shell);
+        if (mObjectParts[ESM::PRT_Cuirass] != nullptr && mPartslots[ESM::PRT_Cuirass] == mPartslots[ESM::PRT_Skirt])
+            setShell(*mObjectParts[ESM::PRT_Cuirass]->getNode(), shell);
+
+        // Gear stays off the skirt as well
+        auto outside = std::make_shared<SceneUtil::BodyShell>(mSkeleton);
+        for (int i = 0; i < ESM::PRT_Count; ++i)
+            if (i != ESM::PRT_Weapon && i != ESM::PRT_Shield && mObjectParts[i] != nullptr)
+                outside->addPart(*mObjectParts[i]->getNode());
+        outside->finish();
+        setGearShell(outside);
+    }
+
+    void NpcAnimation::updatePartModels()
+    {
+
         NpcType curType = getNpcType();
         if (curType != mNpcType)
         {
@@ -603,11 +788,14 @@ namespace MWRender
         mAmmunition.reset();
 
         const MWWorld::InventoryStore& inv = mPtr.getClass().getInventoryStore(mPtr);
+        // Clothes go over what a limb has become, so all of the old ones have to be gone before that is put on
+        for (size_t i = 0; i < slotlistsize && mViewMode != VM_HeadOnly; i++)
+            removePartGroup(slotlist[i].mSlot);
+
+        std::vector<const ESM::Armor*> limbs;
         for (size_t i = 0; i < slotlistsize && mViewMode != VM_HeadOnly; i++)
         {
             MWWorld::ConstContainerStoreIterator store = inv.getSlot(slotlist[i].mSlot);
-
-            removePartGroup(slotlist[i].mSlot);
 
             if (store == inv.end())
                 continue;
@@ -628,6 +816,12 @@ namespace MWRender
             {
                 prio = ((slotlist[i].mBasePriority + 1) << 1) + 1;
                 const ESM::Armor* armor = store->get<ESM::Armor>()->mBase;
+                if (isLimb(*armor))
+                {
+                    addLimb(slotlist[i].mSlot, *armor, enchantedGlow, &glowColor);
+                    limbs.push_back(armor);
+                    continue;
+                }
                 addPartGroup(slotlist[i].mSlot, prio, armor->mParts.mParts, enchantedGlow, &glowColor);
             }
 
@@ -647,6 +841,9 @@ namespace MWRender
                 reserveIndividualPart(ESM::PRT_LLeg, slotlist[i].mSlot, prio);
             }
         }
+
+        for (const ESM::Armor* limb : limbs)
+            closeClothes(*limb);
 
         if (mViewMode != VM_FirstPerson)
         {
@@ -709,6 +906,8 @@ namespace MWRender
         osg::Vec3f ret = Animation::runAnimation(timepassed);
 
         mHeadAnimationTime->update(timepassed);
+        updateMorphs(timepassed);
+        updateArms(timepassed);
 
         if (mFirstPersonNeckController)
         {
@@ -734,6 +933,15 @@ namespace MWRender
         mPartPriorities[type] = 0;
         mPartslots[type] = -1;
 
+        if (mStoreReplaced)
+        {
+            // Only what was there before the update counts, not what is put there and replaced again during it
+            if (mObjectParts[type] != nullptr && !mWasReplaced[type] && !mNewParts.contains(type))
+            {
+                mReplacedParts[type] = std::move(mObjectParts[type]);
+                mWasReplaced[type] = true;
+            }
+        }
         mObjectParts[type].reset();
         if (mSounds[type] != nullptr && !mSoundsDisabled)
         {
@@ -801,6 +1009,8 @@ namespace MWRender
             // attachment bone
             const std::string_view bonefilter = (type == ESM::PRT_Hair) ? std::string_view{ "hair" } : bonename;
             mObjectParts[type] = insertBoundedPart(mesh, bonename, bonefilter, enchantedGlow, glowColor, isLight);
+            if (mStoreReplaced)
+                mNewParts.insert(type);
         }
         catch (std::exception& e)
         {
@@ -862,6 +1072,82 @@ namespace MWRender
         return true;
     }
 
+    bool NpcAnimation::isLimb(const ESM::Armor& armor)
+    {
+        const auto& store = MWBase::Environment::get().getESMStore()->get<ESM::BodyPart>();
+        return std::any_of(armor.mParts.mParts.begin(), armor.mParts.mParts.end(), [&](const ESM::PartReference& part) {
+            const ESM::BodyPart* record = part.mMale.empty() ? nullptr : store.search(part.mMale);
+            return record != nullptr && (record->mData.mFlags & ESM::BodyPart::BPF_Limb);
+        });
+    }
+
+    void NpcAnimation::addLimb(int group, const ESM::Armor& armor, bool enchantedGlow, osg::Vec4f* glowColor)
+    {
+        std::vector<ESM::PartReference> parts;
+        for (const ESM::PartReference& part : armor.mParts.mParts)
+        {
+            const auto type = static_cast<ESM::PartReferenceType>(part.mPart);
+            if (part.mMale.empty() && part.mFemale.empty())
+            {
+                // Nothing is left here, so nothing can be worn on it either
+                reserveIndividualPart(type, group, std::numeric_limits<int>::max());
+                continue;
+            }
+            // It takes the place of the body's own, which has the same priority
+            if (mPartslots[type] == -1)
+                removeIndividualPart(type);
+            parts.push_back(part);
+        }
+        addPartGroup(group, 1, parts, enchantedGlow, glowColor);
+    }
+
+    void NpcAnimation::closeClothes(const ESM::Armor& limb)
+    {
+        const auto& store = MWBase::Environment::get().getESMStore()->get<ESM::BodyPart>();
+        for (const ESM::PartReference& part : limb.mParts.mParts)
+        {
+            const ESM::BodyPart* record = part.mMale.empty() ? nullptr : store.search(part.mMale);
+            if (record == nullptr || !(record->mData.mFlags & ESM::BodyPart::BPF_Stump))
+                continue;
+            const auto type = static_cast<ESM::PartReferenceType>(part.mPart);
+            // Clothes that were cut off here have no part for this place, and the stump shows
+            if (mObjectParts[type] == nullptr || mPartPriorities[type] <= 1)
+                continue;
+
+            const VFS::Path::Normalized model = Misc::ResourceHelpers::correctMeshPath(record->mModel.getNormalized());
+            const std::optional<SceneUtil::Stump> stump
+                = SceneUtil::measureStump(*mResourceSystem->getSceneManager()->getInstance(model));
+            const int group = mPartslots[type];
+            const bool closed
+                = stump.has_value() && SceneUtil::wrapAroundStump(*mObjectParts[type]->getNode(), *stump, true);
+            if (!closed)
+            {
+                // Can't be bent around it: show the stump instead
+                addOrReplaceIndividualPart(type, group, mPartPriorities[type] + 1, model);
+                continue;
+            }
+            mObjectParts[type]->setVariant(model.value());
+
+            // The other parts of the same clothes have to follow where they meet it
+            const auto follow = [&](std::initializer_list<ESM::PartReferenceType> others) {
+                if (std::find(others.begin(), others.end(), type) == others.end())
+                    return;
+                for (const ESM::PartReferenceType other : others)
+                {
+                    if (other == type || mPartslots[other] != group || mObjectParts[other] == nullptr)
+                        continue;
+                    const bool isLimb = other != ESM::PRT_Cuirass && other != ESM::PRT_Groin;
+                    SceneUtil::wrapAroundStump(*mObjectParts[other]->getNode(), *stump, isLimb);
+                    mObjectParts[other]->setVariant(mObjectParts[other]->getVariant() + model.value());
+                }
+            };
+            follow({ ESM::PRT_Cuirass, ESM::PRT_LUpperarm, ESM::PRT_LForearm, ESM::PRT_LWrist, ESM::PRT_LHand });
+            follow({ ESM::PRT_Cuirass, ESM::PRT_RUpperarm, ESM::PRT_RForearm, ESM::PRT_RWrist, ESM::PRT_RHand });
+            follow({ ESM::PRT_Groin, ESM::PRT_LLeg, ESM::PRT_LKnee, ESM::PRT_LAnkle, ESM::PRT_LFoot });
+            follow({ ESM::PRT_Groin, ESM::PRT_RLeg, ESM::PRT_RKnee, ESM::PRT_RAnkle, ESM::PRT_RFoot });
+        }
+    }
+
     void NpcAnimation::addPartGroup(int group, int priority, const std::vector<ESM::PartReference>& parts,
         bool enchantedGlow, osg::Vec4f* glowColor)
     {
@@ -918,6 +1204,7 @@ namespace MWRender
         Animation::addControllers();
 
         mFirstPersonNeckController = nullptr;
+        mArmControllers = {};
         WeaponAnimation::deleteControllers();
 
         if (mViewMode == VM_FirstPerson)
@@ -939,6 +1226,40 @@ namespace MWRender
         else if (mViewMode == VM_Normal)
         {
             WeaponAnimation::addControllers(mNodeMap, mActiveControllers, mObjectRoot.get());
+            mArmControllers = { addRotateController("bip01 l upperarm"), addRotateController("bip01 r upperarm") };
+            for (const osg::ref_ptr<RotateController>& controller : mArmControllers)
+                if (controller != nullptr)
+                    controller->setEnabled(false);
+        }
+    }
+
+    void NpcAnimation::updateArms(float duration)
+    {
+        for (int side = 0; side < 2; ++side)
+        {
+            std::optional<float> turn;
+            for (const osg::observer_ptr<SceneUtil::GearHolder>& gear : mGear)
+            {
+                osg::ref_ptr<SceneUtil::GearHolder> holder;
+                if (!gear.lock(holder) || holder->getNumParents() == 0)
+                    continue;
+                const std::optional<float> needed = holder->getArmTurn(side);
+                if (!needed || (turn && *needed <= *turn))
+                    continue;
+                turn = needed;
+                mArmAxes[side] = osg::Vec3f(0, 0, -1) ^ holder->getOutward();
+                mArmAxes[side].normalize();
+            }
+            float& angle = mArmAngles[side];
+            const float target = turn && getRagdoll() == nullptr ? std::clamp(angle + *turn, 0.f, 0.6f) : 0.f;
+            angle += (target - angle) * (1 - std::exp(-duration * (target > angle ? 30 : 6)));
+
+            // Without an animation the bone isn't put back in every frame, so it would keep turning
+            RotateController* const controller = mArmControllers[side];
+            if (controller == nullptr)
+                continue;
+            controller->setEnabled(angle > 0.001f && !mStates.empty());
+            controller->setRotate(osg::Quat(angle, mArmAxes[side]));
         }
     }
 

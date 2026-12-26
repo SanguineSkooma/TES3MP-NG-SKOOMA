@@ -93,5 +93,6 @@ Special thanks
     Wraith
     Zach Wild
     Zaphida
+    Marten Svanfeldt for the ragdoll example of the Bullet physics library, which the ragdolls are modelled on
     OpenMW for creating an amazing open source project
 

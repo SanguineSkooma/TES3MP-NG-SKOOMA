@@ -441,6 +441,8 @@ namespace MWWorld
 
         const MWPhysics::RayCastingInterface* getRayCasting() const override;
 
+        MWPhysics::Dynamics& getDynamics() override;
+
         bool castRenderingRay(MWPhysics::RayCastingResult& res, const osg::Vec3f& from, const osg::Vec3f& to,
             bool ignorePlayer, bool ignoreActors, bool ignoreTerrain,
             std::span<const MWWorld::Ptr> ignoreList) override;

@@ -208,6 +208,22 @@ Game Settings
    Additional _sh suffix models are not essential for weapon sheathing to work but will act as quivers or scabbards for the weapons they correspond to.
 
 .. omw-setting::
+   :title: gear collision
+   :type: boolean
+   :range: true, false
+   :default: false
+
+   Keep holstered weapons and shields, clothes that hang loose, and effects that scripts mark as gear outside of the body as it moves. The arms swing wide around what hangs on the hips.
+
+.. omw-setting::
+   :title: gear swing
+   :type: float32
+   :range: 0 to 1
+   :default: 0.4
+
+   How much holstered weapons and shields swing with the movement. This has no effect without gear collision.
+
+.. omw-setting::
    :title: use additional anim sources
    :type: boolean
    :range: true, false

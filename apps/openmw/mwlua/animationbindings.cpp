@@ -249,6 +249,20 @@ namespace MWLua
             End of tes3mp addition
         */
 
+        mwmp::LuaEffects::add("anim.morphParts", [](const MWWorld::Ptr& ptr, const sol::table& a) {
+            getMutableAnimationOrThrow(GObject(ptr))->morphParts(a.get<float>(1), a.get<float>(2));
+        });
+        api["morphParts"] = [context](const SelfObject& object, const sol::table& options) {
+            const float time = std::max(0.f, static_cast<float>(options.get_or("time", FiniteFloat(1.f))));
+            const float within = std::max(0.f, static_cast<float>(options.get_or("within", FiniteFloat(1.f))));
+            context.mLuaManager->addAction(
+                [object = Object(object), time, within] {
+                    getMutableAnimationOrThrow(object)->morphParts(time, within);
+                },
+                "morphPartsAction");
+            share(context, object.ptr(), "anim.morphParts", pack(context, time, within));
+        };
+
         // Clears out the animation queue, and cancel any animation currently playing from the queue
         api["clearAnimationQueue"] = [mechanics, context](const SelfObject& object, bool clearScripted) {
             const MWWorld::Ptr& ptr = getMutablePtrOrThrow(object);
@@ -344,11 +358,14 @@ namespace MWLua
                         boneName = options->get_or<std::string>("boneName", ""),
                         particleTexture = options->get_or<std::string>("particleTextureOverride", ""),
                         useAmbientLight = options->get_or("useAmbientLight", true),
-                        autoTransform = options->get_or("autoTransform", true), transform] {
+                        autoTransform = options->get_or("autoTransform", true), transform,
+                        gearSwing = options->get_or("gear", false)
+                            ? std::optional<float>(std::clamp(options->get_or("swing", 0.4f), 0.f, 1.f))
+                            : std::nullopt] {
                         MWRender::Animation* anim = getMutableAnimationOrThrow(object);
 
                         anim->addEffect(model, effectId, loop, boneName, particleTexture, useAmbientLight,
-                            autoTransform, transform);
+                            autoTransform, transform, gearSwing);
                     },
                     "addVfxAction");
             }

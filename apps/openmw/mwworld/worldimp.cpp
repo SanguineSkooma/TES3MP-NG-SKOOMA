@@ -1487,6 +1487,11 @@ namespace MWWorld
             DetourNavigator::ObjectId(&object), shapes, object.getTransform(), navigatorUpdateGuard);
     }
 
+    MWPhysics::Dynamics& World::getDynamics()
+    {
+        return mPhysics->getDynamics();
+    }
+
     const MWPhysics::RayCastingInterface* World::getRayCasting() const
     {
         return mPhysics.get();

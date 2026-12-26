@@ -84,8 +84,8 @@ namespace MWPhysics
         mCollisionObject = std::make_unique<btCollisionObject>();
         mCollisionObject->setCollisionShape(mShape.get());
         mCollisionObject->setWorldTransform(transform);
-        mTaskScheduler->addCollisionObject(
-            mCollisionObject.get(), CollisionType_HeightMap, CollisionType_Actor | CollisionType_Projectile);
+        mTaskScheduler->addCollisionObject(mCollisionObject.get(), CollisionType_HeightMap,
+            CollisionType_Actor | CollisionType_Projectile | CollisionType_Dynamic);
     }
 
     HeightField::~HeightField()

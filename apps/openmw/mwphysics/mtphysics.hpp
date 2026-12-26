@@ -74,6 +74,15 @@ namespace MWPhysics
         bool getLineOfSight(const std::shared_ptr<Actor>& actor1, const std::shared_ptr<Actor>& actor2);
         void debugDraw();
         void* getUserPointer(const btCollisionObject* object) const;
+        /// Calls the function while nothing else uses the collision world.
+        template <class Function>
+        void runExclusively(Function&& function)
+        {
+            waitForWorkers();
+            const std::scoped_lock lock(mSimulationMutex, mCollisionWorldMutex);
+            function();
+        }
+
         void releaseSharedStates(); // destroy all objects whose destructor can't be safely called from
                                     // ~PhysicsTaskScheduler()
 

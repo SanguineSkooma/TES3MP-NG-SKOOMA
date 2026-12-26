@@ -1,12 +1,19 @@
 #include "riggeometry.hpp"
 
+#include <algorithm>
+#include <map>
+#include <optional>
+
 #include <osg/MatrixTransform>
+#include <osg/TriangleIndexFunctor>
 
 #include <osgUtil/CullVisitor>
 
 #include <components/debug/debuglog.hpp>
 #include <components/misc/strings/algorithm.hpp>
 
+#include "bodyshell.hpp"
+#include "meshmorph.hpp"
 #include "skeleton.hpp"
 #include "util.hpp"
 
@@ -98,7 +105,11 @@ namespace SceneUtil
 
     bool RigGeometry::initFromParentSkeleton(osg::NodeVisitor* nv)
     {
-        const osg::NodePath& path = nv->getNodePath();
+        return initFromNodePath(nv->getNodePath());
+    }
+
+    bool RigGeometry::initFromNodePath(const osg::NodePath& path)
+    {
         for (osg::NodePath::const_reverse_iterator it = path.rbegin() + 1; it != path.rend(); ++it)
         {
             osg::Node* node = *it;
@@ -134,40 +145,9 @@ namespace SceneUtil
         return true;
     }
 
-    void RigGeometry::cull(osg::NodeVisitor* nv)
+    template <class Function>
+    void RigGeometry::forEachInfluence(Function&& function) const
     {
-        if (!mSkeleton)
-        {
-            Log(Debug::Error)
-                << "Error: RigGeometry rendering with no skeleton, should have been initialized by UpdateVisitor";
-            // try to recover anyway, though rendering is likely to be incorrect.
-            if (!initFromParentSkeleton(nv))
-                return;
-        }
-
-        unsigned int traversalNumber = nv->getTraversalNumber();
-        if (mLastFrameNumber == traversalNumber || (mLastFrameNumber != 0 && !mSkeleton->getActive()))
-        {
-            osg::Geometry& geom = *getGeometry(mLastFrameNumber);
-            nv->pushOntoNodePath(&geom);
-            nv->apply(geom);
-            nv->popFromNodePath();
-            return;
-        }
-        mLastFrameNumber = traversalNumber;
-        osg::Geometry& geom = *getGeometry(mLastFrameNumber);
-
-        mSkeleton->updateBoneMatrices(traversalNumber);
-
-        // skinning
-        const osg::Vec3Array* positionSrc = static_cast<osg::Vec3Array*>(mSourceGeometry->getVertexArray());
-        const osg::Vec3Array* normalSrc = static_cast<osg::Vec3Array*>(mSourceGeometry->getNormalArray());
-        const osg::Vec4Array* tangentSrc = mSourceTangents;
-
-        osg::Vec3Array* positionDst = static_cast<osg::Vec3Array*>(geom.getVertexArray());
-        osg::Vec3Array* normalDst = static_cast<osg::Vec3Array*>(geom.getNormalArray());
-        osg::Vec4Array* tangentDst = static_cast<osg::Vec4Array*>(geom.getTexCoordArray(7));
-
         std::vector<osg::Matrixf> boneMatrices(mNodes.size());
         std::vector<Bone*>::const_iterator bone = mNodes.begin();
         std::vector<BoneInfo>::const_iterator boneInfo = mData->mBones.begin();
@@ -202,9 +182,72 @@ namespace SceneUtil
 
             resultMat *= transform;
 
+            function(resultMat, vertices);
+        }
+    }
+
+    void RigGeometry::cull(osg::NodeVisitor* nv)
+    {
+        if (!mSkeleton)
+        {
+            Log(Debug::Error)
+                << "Error: RigGeometry rendering with no skeleton, should have been initialized by UpdateVisitor";
+            // try to recover anyway, though rendering is likely to be incorrect.
+            if (!initFromParentSkeleton(nv))
+                return;
+        }
+
+        unsigned int traversalNumber = nv->getTraversalNumber();
+        if (mLastFrameNumber == traversalNumber || (mLastFrameNumber != 0 && !mSkeleton->getActive()))
+        {
+            osg::Geometry& geom = *getGeometry(mLastFrameNumber);
+            nv->pushOntoNodePath(&geom);
+            nv->apply(geom);
+            nv->popFromNodePath();
+            return;
+        }
+        updatePose(traversalNumber, nv->getNodePath());
+
+        osg::Geometry& geom = *getGeometry(mLastFrameNumber);
+        nv->pushOntoNodePath(&geom);
+        nv->apply(geom);
+        nv->popFromNodePath();
+    }
+
+    const osg::Vec3Array* RigGeometry::getPosedVertices(unsigned int traversalNumber, const osg::NodePath& path)
+    {
+        if (mSkeleton == nullptr || mSourceGeometry == nullptr)
+            return nullptr;
+        if (mLastFrameNumber != traversalNumber)
+            updatePose(traversalNumber, path);
+        return static_cast<const osg::Vec3Array*>(getGeometry(mLastFrameNumber)->getVertexArray());
+    }
+
+    void RigGeometry::updatePose(unsigned int traversalNumber, const osg::NodePath& path)
+    {
+        mLastFrameNumber = traversalNumber;
+        osg::Geometry& geom = *getGeometry(mLastFrameNumber);
+
+        mSkeleton->updateBoneMatrices(traversalNumber);
+
+        // skinning
+        const osg::Vec3Array* positionSrc = static_cast<osg::Vec3Array*>(mSourceGeometry->getVertexArray());
+        const osg::Vec3Array* normalSrc = static_cast<osg::Vec3Array*>(mSourceGeometry->getNormalArray());
+        const osg::Vec4Array* tangentSrc = mSourceTangents;
+
+        osg::Vec3Array* positionDst = static_cast<osg::Vec3Array*>(geom.getVertexArray());
+        osg::Vec3Array* normalDst = static_cast<osg::Vec3Array*>(geom.getNormalArray());
+        osg::Vec4Array* tangentDst = static_cast<osg::Vec4Array*>(geom.getTexCoordArray(7));
+
+        const float morph = mMorphWeight != nullptr && !mMorphOffsets.empty() ? *mMorphWeight : 0.f;
+
+        forEachInfluence([&](const osg::Matrixf& resultMat, const VertexList& vertices) {
             for (unsigned short vertex : vertices)
             {
-                (*positionDst)[vertex] = resultMat.preMult((*positionSrc)[vertex]);
+                osg::Vec3f position = (*positionSrc)[vertex];
+                if (morph != 0)
+                    position += mMorphOffsets[vertex] * morph;
+                (*positionDst)[vertex] = resultMat.preMult(position);
                 if (normalDst)
                     (*normalDst)[vertex] = osg::Matrixf::transform3x3((*normalSrc)[vertex], resultMat);
 
@@ -216,7 +259,10 @@ namespace SceneUtil
                     (*tangentDst)[vertex] = osg::Vec4f(transformedTangent, srcTangent.w());
                 }
             }
-        }
+        });
+
+        if (mBodyShell != nullptr)
+            keepOutOfBody(path, *positionDst);
 
         positionDst->dirty();
         if (normalDst)
@@ -225,10 +271,6 @@ namespace SceneUtil
             tangentDst->dirty();
 
         geom.osg::Drawable::dirtyGLObjects();
-
-        nv->pushOntoNodePath(&geom);
-        nv->apply(geom);
-        nv->popFromNodePath();
     }
 
     void RigGeometry::updateBounds(osg::NodeVisitor* nv)
@@ -262,6 +304,7 @@ namespace SceneUtil
                 continue;
 
             osg::BoundingSpheref bs = info.mBoundSphere;
+            bs.radius() += mMorphReach;
             transformBoundingSphere(bone->mMatrixInSkeletonSpace * transform, bs);
             box.expandBy(bs);
         }
@@ -344,6 +387,37 @@ namespace SceneUtil
         mData->mInfluences.assign(influencesToVertices.begin(), influencesToVertices.end());
     }
 
+    std::vector<RigGeometry::BoneWeights> RigGeometry::getInfluences() const
+    {
+        std::vector<BoneWeights> result(mSourceGeometry->getVertexArray()->getNumElements());
+        for (const auto& [influences, vertices] : mData->mInfluences)
+            for (const unsigned short vertex : vertices)
+                if (vertex < result.size())
+                    result[vertex] = influences;
+        return result;
+    }
+
+    void RigGeometry::setShape(osg::ref_ptr<osg::Vec3Array> vertices, osg::ref_ptr<osg::Vec3Array> normals,
+        std::vector<BoneInfo>&& bones, const std::vector<BoneWeights>& influences)
+    {
+        // The new arrays have no buffer of the old ones, and the old ones are kept alive by the old source
+        const osg::ref_ptr<osg::Geometry> old = mSourceGeometry;
+        osg::ref_ptr<osg::Geometry> geometry = new osg::Geometry(*old, osg::CopyOp::SHALLOW_COPY);
+        geometry->getOrCreateUserDataContainer()->addUserObject(old.get());
+        geometry->setVertexArray(vertices);
+        if (normals != nullptr)
+            geometry->setNormalArray(normals, osg::Array::BIND_PER_VERTEX);
+        clearMorph();
+        setSourceGeometry(geometry);
+
+        mData = std::make_shared<InfluenceData>(*mData);
+        setBoneInfo(std::move(bones));
+        setInfluences(influences);
+        mSkeleton = nullptr; // finds its bones again
+        mLastFrameNumber = 0;
+        mBoundsFirstFrame = true;
+    }
+
     void RigGeometry::setTransform(osg::Matrixf&& transform)
     {
         if (!mData)
@@ -396,4 +470,190 @@ namespace SceneUtil
         return mGeometry[frame % 2].get();
     }
 
+    const std::vector<RigGeometry::BoneInfo>& RigGeometry::getBoneInfo() const
+    {
+        static const std::vector<BoneInfo> empty;
+        return mData != nullptr ? mData->mBones : empty;
+    }
+
+    namespace
+    {
+        struct CollectIndices
+        {
+            std::vector<unsigned int> mIndices;
+
+            void operator()(unsigned int a, unsigned int b, unsigned int c)
+            {
+                if (a == b || b == c || a == c)
+                    return;
+                mIndices.insert(mIndices.end(), { a, b, c });
+            }
+        };
+
+        std::vector<unsigned int> getTriangles(const osg::Geometry& geometry)
+        {
+            osg::TriangleIndexFunctor<CollectIndices> functor;
+            geometry.accept(functor);
+            return std::move(functor.mIndices);
+        }
+    }
+
+    void RigGeometry::forEachTriangle(const std::function<void(const std::array<unsigned int, 3>&,
+            const std::array<osg::Vec3f, 3>&, const std::array<const BoneWeights*, 3>&)>& function) const
+    {
+        if (mData == nullptr || mSourceGeometry == nullptr)
+            return;
+        const osg::Vec3Array& vertices = *static_cast<const osg::Vec3Array*>(mSourceGeometry->getVertexArray());
+        static const BoneWeights none;
+        std::vector<const BoneWeights*> weights(vertices.size(), &none);
+        for (const auto& [influences, list] : mData->mInfluences)
+            for (const unsigned short vertex : list)
+                weights[vertex] = &influences;
+        const std::vector<unsigned int> indices = getTriangles(*mSourceGeometry);
+        for (std::size_t i = 0; i + 2 < indices.size(); i += 3)
+            function({ indices[i], indices[i + 1], indices[i + 2] },
+                { vertices[indices[i]], vertices[indices[i + 1]], vertices[indices[i + 2]] },
+                { weights[indices[i]], weights[indices[i + 1]], weights[indices[i + 2]] });
+    }
+
+    void RigGeometry::addSurface(const osg::NodePath& path, Surface& surface)
+    {
+        if (mSkeleton == nullptr && !initFromNodePath(path))
+            return;
+        // A new part can follow bones that nothing followed yet
+        mSkeleton->updateBoneMatrices(0);
+        updateSkinToSkelMatrix(path);
+
+        const osg::Matrixf toRoot = osg::computeLocalToWorld(path);
+        const osg::Vec3Array& source = *static_cast<const osg::Vec3Array*>(mSourceGeometry->getVertexArray());
+        std::vector<osg::Vec3f> posed(source.begin(), source.end());
+        forEachInfluence([&](const osg::Matrixf& matrix, const VertexList& vertices) {
+            const osg::Matrixf total = matrix * toRoot;
+            for (const unsigned short vertex : vertices)
+                posed[vertex] = source[vertex] * total;
+        });
+        const std::vector<unsigned int> indices = getTriangles(*mSourceGeometry);
+        for (std::size_t i = 0; i + 2 < indices.size(); i += 3)
+            surface.addTriangle(posed[indices[i]], posed[indices[i + 1]], posed[indices[i + 2]]);
+    }
+
+    void RigGeometry::setMorph(const osg::NodePath& path, const Surface& surface, std::shared_ptr<const float> weight)
+    {
+        if (mSkeleton == nullptr && !initFromNodePath(path))
+            return;
+        mSkeleton->updateBoneMatrices(0);
+        updateSkinToSkelMatrix(path);
+
+        const osg::Matrixf toRoot = osg::computeLocalToWorld(path);
+        const osg::Vec3Array& source = *static_cast<const osg::Vec3Array*>(mSourceGeometry->getVertexArray());
+        mMorphOffsets.assign(source.size(), osg::Vec3f());
+        mMorphReach = 0;
+        forEachInfluence([&](const osg::Matrixf& matrix, const VertexList& vertices) {
+            const osg::Matrixf total = matrix * toRoot;
+            osg::Matrixf back;
+            if (!back.invert(total))
+                return;
+            for (const unsigned short vertex : vertices)
+            {
+                mMorphOffsets[vertex] = surface.getClosest(source[vertex] * total) * back - source[vertex];
+                mMorphReach = std::max(mMorphReach, mMorphOffsets[vertex].length());
+            }
+        });
+        mMorphWeight = std::move(weight);
+    }
+
+    void RigGeometry::clearMorph()
+    {
+        mMorphWeight = nullptr;
+        mMorphOffsets.clear();
+        mMorphReach = 0;
+    }
+
+    void RigGeometry::setBodyShell(std::shared_ptr<const BodyShell> shell)
+    {
+        mShellLimits.clear();
+        mBodyShell = std::move(shell);
+        if (mBodyShell == nullptr || mData == nullptr)
+            return;
+
+        const osg::Vec3Array& source = *static_cast<const osg::Vec3Array*>(mSourceGeometry->getVertexArray());
+
+        // Long edges cut corners around round limbs, so their ends have to stay further away
+        std::vector<float> longest(source.size(), 0.f);
+        const std::vector<unsigned int> indices = getTriangles(*mSourceGeometry);
+        for (std::size_t i = 0; i + 2 < indices.size(); i += 3)
+            for (int j = 0; j < 3; ++j)
+            {
+                const unsigned int a = indices[i + j];
+                const unsigned int b = indices[i + (j + 1) % 3];
+                const float length = (source[a] - source[b]).length2();
+                longest[a] = std::max(longest[a], length);
+                longest[b] = std::max(longest[b], length);
+            }
+
+        // Vertices that share a place, but not a normal or a texture coordinate, have to move together
+        std::map<osg::Vec3f, float> longestAt;
+        for (std::size_t i = 0; i < source.size(); ++i)
+        {
+            float& longestHere = longestAt[source[i]];
+            longestHere = std::max(longestHere, longest[i]);
+        }
+        for (std::size_t i = 0; i < source.size(); ++i)
+            longest[i] = longestAt[source[i]];
+
+        constexpr float reach = 3;
+        const std::vector<BodyShell::Limb>& limbs = mBodyShell->getLimbs();
+        for (std::size_t i = 0; i < limbs.size(); ++i)
+        {
+            if (limbs[i].mIsArm || limbs[i].mName.find("neck") != std::string::npos
+                || limbs[i].mName.find("head") != std::string::npos)
+                continue;
+            std::optional<osg::Matrixf> toBone = limbs[i].mInvBindMatrix;
+            for (const BoneInfo& bone : mData->mBones)
+                if (Misc::StringUtils::ciEqual(bone.mName, limbs[i].mName))
+                    toBone = bone.mInvBindMatrix;
+            if (!toBone)
+                continue;
+            ShellLimit& limit = mShellLimits.emplace_back(ShellLimit{ i, {} });
+            limit.mClearances.reserve(source.size());
+            for (std::size_t j = 0; j < source.size(); ++j)
+            {
+                // What was made to be close, or inside, may stay as close
+                float clearance = 0.3f + std::min(longest[j] / 60, 1.2f);
+                osg::Vec3f out;
+                if (const auto now = limbs[i].getClearance(source[j] * *toBone, reach, out))
+                    clearance = std::min(clearance, *now);
+                limit.mClearances.push_back(clearance);
+            }
+        }
+    }
+
+    void RigGeometry::keepOutOfBody(const osg::NodePath& path, osg::Vec3Array& positions) const
+    {
+        const auto root = std::find(path.begin(), path.end(), mSkeleton);
+        if (root == path.end())
+            return;
+        const osg::Matrixf toSkeleton = osg::computeLocalToWorld(osg::NodePath(root + 1, path.end()));
+        const osg::Matrixf fromSkeleton = osg::Matrixf::inverse(toSkeleton);
+        // Twice, as moving away from one leg can move it into the other
+        for (int pass = 0; pass < 2; ++pass)
+            for (const ShellLimit& limit : mShellLimits)
+            {
+                const BodyShell::Limb& limb = mBodyShell->getLimbs()[limit.mLimb];
+                const osg::Matrixf fromBone = limb.mBone->mMatrixInSkeletonSpace * fromSkeleton;
+                osg::Matrixf toBone;
+                if (!toBone.invert(fromBone))
+                    continue;
+                for (std::size_t i = 0; i < positions.size(); ++i)
+                {
+                    osg::Vec3f point = positions[i] * toBone;
+                    osg::Vec3f out;
+                    const auto clearance = limb.getClearance(point, limit.mClearances[i], out);
+                    if (!clearance || *clearance >= limit.mClearances[i])
+                        continue;
+                    point += out * (limit.mClearances[i] - *clearance);
+                    positions[i] = point * fromBone;
+                }
+            }
+    }
 }

@@ -107,6 +107,7 @@ namespace MWLua
                     { "AnyPhysical", MWPhysics::CollisionType_AnyPhysical },
                     { "Camera", MWPhysics::CollisionType_CameraOnly },
                     { "VisualOnly", MWPhysics::CollisionType_VisualOnly },
+                    { "Dynamic", MWPhysics::CollisionType_Dynamic },
                 }));
 
         api["castRay"] = [](const osg::Vec3f& from, const osg::Vec3f& to, sol::optional<sol::table> options) {

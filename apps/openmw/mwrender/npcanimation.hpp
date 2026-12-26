@@ -10,6 +10,10 @@
 #include "../mwworld/inventorystore.hpp"
 
 #include <array>
+#include <list>
+#include <set>
+
+#include <components/sceneutil/meshmorph.hpp>
 
 namespace ESM
 {
@@ -48,6 +52,30 @@ namespace MWRender
 
         // Bounded Parts
         PartHolderPtr mObjectParts[ESM::PRT_Count];
+
+        // Parts that turn from one model into another, see morphParts()
+        struct PartMorph
+        {
+            float mTime;
+            float mLength;
+            SceneUtil::MorphWeight mNewWeight; // 1 to 0
+            SceneUtil::MorphWeight mOldWeight; // 0 to 1
+            std::vector<PartHolderPtr> mOldParts;
+            osg::ref_ptr<TransparencyUpdater> mFade;
+            std::vector<std::shared_ptr<void>> mMorphs;
+        };
+        std::list<PartMorph> mMorphs;
+        std::array<PartHolderPtr, ESM::PRT_Count> mReplacedParts;
+        std::array<bool, ESM::PRT_Count> mWasReplaced{};
+        std::set<int> mNewParts;
+        bool mStoreReplaced = false;
+        float mMorphLength = 0;
+        float mMorphWithin = 0;
+
+        void updatePartModels();
+        void startMorph();
+        void updateMorphs(float duration);
+        void updateBodyShell();
         std::array<MWSound::Sound*, ESM::PRT_Count> mSounds;
 
         const ESM::NPC* mNpc;
@@ -97,9 +125,22 @@ namespace MWRender
         void addPartGroup(int group, int priority, const std::vector<ESM::PartReference>& parts,
             bool enchantedGlow = false, osg::Vec4f* glowColor = nullptr);
 
+        /// Whether this is what a limb has become: a stump, or a prosthetic. It is worn under all clothes.
+        static bool isLimb(const ESM::Armor& armor);
+        void addLimb(int group, const ESM::Armor& armor, bool enchantedGlow, osg::Vec4f* glowColor);
+        /// Closes the clothes that go past the end of a limb over it.
+        void closeClothes(const ESM::Armor& limb);
+
         void setRenderBin();
 
         osg::ref_ptr<RotateController> mFirstPersonNeckController;
+
+        // The arms go around what hangs on the hips
+        std::array<osg::ref_ptr<RotateController>, 2> mArmControllers;
+        std::array<float, 2> mArmAngles{};
+        std::array<osg::Vec3f, 2> mArmAxes;
+
+        void updateArms(float duration);
 
         static bool isFemalePart(const ESM::BodyPart* bodypart);
         static NpcType getNpcType(const MWWorld::Ptr& ptr);
@@ -155,6 +196,8 @@ namespace MWRender
 
         // WeaponAnimation
         void showWeapon(bool show) override { showWeapons(show); }
+
+        void morphParts(float time, float within) override;
 
         void setViewMode(ViewMode viewMode);
 

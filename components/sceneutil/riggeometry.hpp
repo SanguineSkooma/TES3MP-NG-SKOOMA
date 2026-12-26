@@ -4,13 +4,17 @@
 #include <osg/Geometry>
 #include <osg/Matrixf>
 
+#include <array>
+#include <functional>
 #include <memory>
 #include <string_view>
 
 namespace SceneUtil
 {
+    class BodyShell;
     class Skeleton;
     class Bone;
+    class Surface;
 
     // TODO: This class has a lot of issues.
     // - We require too many workarounds to ensure safety.
@@ -63,6 +67,35 @@ namespace SceneUtil
 
         osg::ref_ptr<osg::Geometry> getSourceGeometry() const;
 
+        const std::vector<BoneInfo>& getBoneInfo() const;
+
+        /// What every vertex of the source geometry follows
+        std::vector<BoneWeights> getInfluences() const;
+
+        /// Gives this one other vertices, and other bones to follow. What it was copied from stays as it is.
+        /// @param normals Null to keep them.
+        void setShape(osg::ref_ptr<osg::Vec3Array> vertices, osg::ref_ptr<osg::Vec3Array> normals,
+            std::vector<BoneInfo>&& bones, const std::vector<BoneWeights>& influences);
+
+        /// Calls the function with the indices and the source vertices of every triangle, and what they follow.
+        void forEachTriangle(const std::function<void(const std::array<unsigned int, 3>&,
+                const std::array<osg::Vec3f, 3>&, const std::array<const BoneWeights*, 3>&)>& function) const;
+
+        /// Adds the triangles, in the pose they have now, in the space of the first node of the path.
+        void addSurface(const osg::NodePath& path, Surface& surface);
+
+        /// Take the shape of the given surface, as much as the weight says. See morphInto().
+        void setMorph(const osg::NodePath& path, const Surface& surface, std::shared_ptr<const float> weight);
+        void clearMorph();
+
+        /// Keep this from sinking into the given body, for something that hangs around it. Can be null.
+        void setBodyShell(std::shared_ptr<const BodyShell> shell);
+
+        /// The vertices as they are drawn in the frame with the given number, in the space of the last node of the
+        /// path. Can be used while culling, also before this is culled itself.
+        /// @return Null if it doesn't follow a skeleton yet.
+        const osg::Vec3Array* getPosedVertices(unsigned int traversalNumber, const osg::NodePath& path);
+
         void accept(osg::NodeVisitor& nv) override;
         bool supports(const osg::PrimitiveFunctor&) const override { return true; }
         void accept(osg::PrimitiveFunctor&) const override;
@@ -83,6 +116,7 @@ namespace SceneUtil
 
     private:
         void cull(osg::NodeVisitor* nv);
+        void updatePose(unsigned int traversalNumber, const osg::NodePath& path);
         void updateBounds(osg::NodeVisitor* nv);
 
         osg::ref_ptr<osg::Geometry> mGeometry[2];
@@ -105,12 +139,32 @@ namespace SceneUtil
         std::shared_ptr<InfluenceData> mData;
         std::vector<Bone*> mNodes;
 
+        std::shared_ptr<const float> mMorphWeight;
+        std::vector<osg::Vec3f> mMorphOffsets; // in the space of the source geometry
+        float mMorphReach{ 0 };
+
+        std::shared_ptr<const BodyShell> mBodyShell;
+        struct ShellLimit
+        {
+            std::size_t mLimb;
+            std::vector<float> mClearances; // that every vertex has to keep
+        };
+        std::vector<ShellLimit> mShellLimits;
+
         unsigned int mLastFrameNumber{ 0 };
         bool mBoundsFirstFrame{ true };
 
         bool initFromParentSkeleton(osg::NodeVisitor* nv);
 
         void updateSkinToSkelMatrix(const osg::NodePath& nodePath);
+
+        /// Calls the function with the matrix that poses them and the vertices.
+        template <class Function>
+        void forEachInfluence(Function&& function) const;
+
+        bool initFromNodePath(const osg::NodePath& path);
+
+        void keepOutOfBody(const osg::NodePath& path, osg::Vec3Array& positions) const;
     };
 
 }

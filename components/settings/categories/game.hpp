@@ -45,6 +45,8 @@ namespace Settings
         SettingValue<int> mStrengthInfluencesHandToHand{ mIndex, "Game", "strength influences hand to hand",
             makeEnumSanitizerInt({ 0, 1, 2 }) };
         SettingValue<bool> mWeaponSheathing{ mIndex, "Game", "weapon sheathing" };
+        SettingValue<bool> mGearCollision{ mIndex, "Game", "gear collision" };
+        SettingValue<float> mGearSwing{ mIndex, "Game", "gear swing", makeClampSanitizerFloat(0, 1) };
         SettingValue<bool> mShieldSheathing{ mIndex, "Game", "shield sheathing" };
         SettingValue<bool> mOnlyAppropriateAmmunitionBypassesResistance{ mIndex, "Game",
             "only appropriate ammunition bypasses resistance" };

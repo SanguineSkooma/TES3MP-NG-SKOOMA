@@ -18,6 +18,7 @@ Packages
     markup <openmw_markup>
     menu <openmw_menu>
     nearby <openmw_nearby>
+    physics <openmw_physics>
     postprocessing <openmw_postprocessing>
     self <openmw_self>
     storage <openmw_storage>

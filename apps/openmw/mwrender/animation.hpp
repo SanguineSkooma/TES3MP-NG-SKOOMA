@@ -25,6 +25,8 @@
 #include <unordered_set>
 #include <vector>
 
+#include <osg/observer_ptr>
+
 namespace ESM
 {
     struct Light;
@@ -40,10 +42,17 @@ namespace SceneUtil
 {
     struct KeyframeHolder;
     class KeyframeController;
+    class BodyShell;
+    class GearHolder;
     class LightSource;
     class LightListCallback;
     class Skeleton;
     struct LightCommon;
+}
+
+namespace MWPhysics
+{
+    class Ragdoll;
 }
 
 namespace MWRender
@@ -51,6 +60,7 @@ namespace MWRender
 
     class ResetAccumRootCallback;
     class RotateController;
+    struct RagdollPose;
     class TransparencyUpdater;
 
     using ActiveControllersVector = std::vector<std::pair<osg::ref_ptr<osg::Node>, osg::ref_ptr<osg::Callback>>>;
@@ -85,9 +95,14 @@ namespace MWRender
 
         const VFS::Path::Normalized& getModel() const { return mModel; }
 
+        /// What the model was changed for, if it isn't as it was loaded
+        const std::string& getVariant() const { return mVariant; }
+        void setVariant(std::string_view variant) { mVariant = variant; }
+
     private:
         osg::ref_ptr<osg::Node> mNode;
         VFS::Path::Normalized mModel;
+        std::string mVariant;
 
         void operator=(const PartHolder&);
         PartHolder(const PartHolder&);
@@ -240,6 +255,16 @@ namespace MWRender
         osg::Vec3f mBodyPivot;
         float mBodyRotationTime = 0.f;
 
+        std::shared_ptr<RagdollPose> mRagdollPose;
+
+        /// The surface of the actor, for what they wear on the outside. Null if there is none.
+        std::shared_ptr<const SceneUtil::BodyShell> mGearShell;
+        std::vector<osg::observer_ptr<SceneUtil::GearHolder>> mGear;
+
+        /// Makes a node that keeps what is added to it outside of the body.
+        osg::ref_ptr<osg::Group> addGear(osg::Group& parent, float swing);
+        void setGearShell(std::shared_ptr<const SceneUtil::BodyShell> shell);
+
         osg::ref_ptr<RotateController> addRotateController(std::string_view bone);
 
         bool mHasMagicEffects;
@@ -319,6 +344,8 @@ namespace MWRender
          */
         virtual void addControllers();
 
+        void addRagdollControllers();
+
         void removeFromSceneImpl();
 
         template <typename ControllerType>
@@ -361,11 +388,13 @@ namespace MWRender
          * @param useAmbientLight attach white ambient light to the root VFX node of the scenegraph (Morrowind default)
          * @param autoTransform auto-calculate vfx transform
          * @param transform apply a relative transform
+         * @param gearSwing make it something the actor wears, that is kept outside of their body and swings this much
          * @note Will not add an effect twice.
          */
         void addEffect(std::string_view model, std::string_view effectId, bool loop = false,
             std::string_view bonename = {}, std::string_view texture = {}, bool useAmbientLight = true,
-            bool autoTransform = true, const std::optional<osg::Matrix>& transform = std::nullopt);
+            bool autoTransform = true, const std::optional<osg::Matrix>& transform = std::nullopt,
+            std::optional<float> gearSwing = std::nullopt);
 
         void removeEffect(std::string_view effectId);
         void removeEffects();
@@ -515,6 +544,17 @@ namespace MWRender
         /// @param time Approximate duration of the transition in seconds, 0 to apply it immediately.
         void setBodyRotation(const osg::Quat& rotation, const osg::Vec3f& pivot, float time);
         const osg::Quat& getBodyRotation() const { return mBodyRotationGoal; }
+
+        /// Replace the pose with the one of a ragdoll. Null gives it back to the animations, over the given time.
+        void setRagdoll(std::shared_ptr<MWPhysics::Ragdoll> ragdoll, float time);
+        const std::shared_ptr<MWPhysics::Ragdoll>& getRagdoll() const;
+
+        /// Matrix of a bone in the world
+        std::optional<osg::Matrixf> getBoneWorldTransform(std::string_view bone) const;
+
+        /// The parts of the body that change until the given number of seconds has gone by turn from the old model into
+        /// the new one instead of being swapped.
+        virtual void morphParts(float /*time*/, float /*within*/) {}
 
         virtual void setAccurateAiming(bool enabled) {}
         virtual bool canBeHarvested() const { return false; }

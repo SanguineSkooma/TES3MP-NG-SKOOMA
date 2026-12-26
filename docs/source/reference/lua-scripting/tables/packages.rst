@@ -41,6 +41,9 @@
    * - :doc:`nearby </reference/lua-scripting/openmw_nearby>`
      - |bdg-ctx-local|
      - Read-only access to the nearest area of the game world.
+   * - :doc:`physics </reference/lua-scripting/openmw_physics>`
+     - |bdg-ctx-local|
+     - Rigid bodies and ragdolls.
    * - :doc:`postprocessing </reference/lua-scripting/openmw_postprocessing>`
      - |bdg-ctx-player|
      - Controls post-process shaders.

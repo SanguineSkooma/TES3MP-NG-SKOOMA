@@ -36,6 +36,7 @@
 #include <components/vfs/pathutil.hpp>
 #include <components/vfs/recursivedirectoryiterator.hpp>
 
+#include <components/sceneutil/bodyshell.hpp>
 #include <components/sceneutil/keyframe.hpp>
 #include <components/sceneutil/lightcommon.hpp>
 #include <components/sceneutil/lightmanager.hpp>
@@ -51,6 +52,8 @@
 #include "../mwbase/environment.hpp"
 #include "../mwbase/luamanager.hpp"
 #include "../mwbase/world.hpp"
+#include "../mwphysics/ragdoll.hpp"
+
 #include "../mwworld/cellstore.hpp"
 #include "../mwworld/class.hpp"
 #include "../mwworld/containerstore.hpp"
@@ -60,7 +63,9 @@
 #include "../mwmechanics/weapontype.hpp"
 
 #include "actorutil.hpp"
+#include "ragdollcontroller.hpp"
 #include "rotatecontroller.hpp"
+#include "transparencyupdater.hpp"
 #include "util.hpp"
 #include "vismask.hpp"
 
@@ -414,45 +419,6 @@ namespace
 
 namespace MWRender
 {
-    class TransparencyUpdater : public SceneUtil::StateSetUpdater
-    {
-    public:
-        TransparencyUpdater(float actorFade, float alpha)
-            : mActorFade(actorFade)
-            , mAlpha(alpha)
-        {
-        }
-
-        void setAlpha(float actorFade, float alpha)
-        {
-            mActorFade = actorFade;
-            mAlpha = alpha;
-        }
-
-    protected:
-        void setDefaults(osg::StateSet* stateset) override
-        {
-            osg::BlendFunc* blendfunc(new osg::BlendFunc);
-            stateset->setAttributeAndModes(blendfunc, osg::StateAttribute::ON);
-
-            stateset->setRenderingHint(osg::StateSet::TRANSPARENT_BIN);
-            stateset->setRenderBinMode(osg::StateSet::OVERRIDE_RENDERBIN_DETAILS);
-
-            stateset->addUniform(new osg::Uniform("alpha", mAlpha));
-            stateset->addUniform(new osg::Uniform("actorFade", mActorFade));
-        }
-
-        void apply(osg::StateSet* stateset, osg::NodeVisitor* /*nv*/) override
-        {
-            stateset->getUniform("actorFade")->set(mActorFade);
-            stateset->getUniform("alpha")->set(mAlpha);
-        }
-
-    private:
-        float mActorFade;
-        float mAlpha;
-    };
-
     struct Animation::AnimSource
     {
         std::shared_ptr<const SceneUtil::KeyframeHolder> mKeyframes;
@@ -1415,6 +1381,16 @@ namespace MWRender
 
         updateEffects();
 
+        if (mRagdollPose != nullptr && mRagdollPose->mRagdoll == nullptr)
+        {
+            mRagdollPose->mWeight -= duration / std::max(mRagdollPose->mFadeTime, 0.001f);
+            if (mRagdollPose->mWeight <= 0)
+            {
+                mRagdollPose = nullptr;
+                resetActiveGroups();
+            }
+        }
+
         const float epsilon = 0.001f;
         float yawOffset = 0;
         if (mRootController)
@@ -1579,6 +1555,8 @@ namespace MWRender
         }
         mObjectRoot = nullptr;
         mSkeleton = nullptr;
+        mGearShell = nullptr;
+        mGear.clear();
 
         mNodeMap.clear();
         mNodeMapCreated = false;
@@ -1719,7 +1697,8 @@ namespace MWRender
     }
 
     void Animation::addEffect(std::string_view model, std::string_view effectId, bool loop, std::string_view bonename,
-        std::string_view texture, bool useAmbientLight, bool autoTransform, const std::optional<osg::Matrix>& transform)
+        std::string_view texture, bool useAmbientLight, bool autoTransform, const std::optional<osg::Matrix>& transform,
+        std::optional<float> gearSwing)
     {
         if (!mObjectRoot.get())
             return;
@@ -1781,8 +1760,12 @@ namespace MWRender
 
         parentNode->addChild(trans);
 
+        osg::ref_ptr<osg::Group> holder = trans;
+        if (gearSwing && !bonename.empty())
+            holder = addGear(*trans, *gearSwing);
+
         osg::ref_ptr<osg::Node> node
-            = mResourceSystem->getSceneManager()->getInstance(VFS::Path::toNormalized(model), trans);
+            = mResourceSystem->getSceneManager()->getInstance(VFS::Path::toNormalized(model), holder);
 
         if (useAmbientLight)
         {
@@ -1985,9 +1968,87 @@ namespace MWRender
         mRootController = addRotateController("bip01");
         if (previousRoot && mRootController)
             mRootController->copyTurnState(*previousRoot);
+        addRagdollControllers();
         /*
             End of tes3mp change (minor)
         */
+    }
+
+    void Animation::addRagdollControllers()
+    {
+        if (mRagdollPose == nullptr)
+            return;
+        for (const auto& [bone, _] : mRagdollPose->mLast)
+        {
+            const auto found = getNodeMap().find(bone);
+            if (found == getNodeMap().end())
+                continue;
+            osg::ref_ptr<RagdollController> controller = new RagdollController(mRagdollPose, bone);
+            found->second->addUpdateCallback(controller);
+            mActiveControllers.emplace_back(found->second, controller);
+        }
+    }
+
+    void Animation::setRagdoll(std::shared_ptr<MWPhysics::Ragdoll> ragdoll, float time)
+    {
+        if (ragdoll == nullptr)
+        {
+            if (mRagdollPose == nullptr || mRagdollPose->mRagdoll == nullptr)
+                return;
+            mRagdollPose->mRagdoll = nullptr;
+            mRagdollPose->mFadeTime = time;
+            return;
+        }
+        mRagdollPose = std::make_shared<RagdollPose>();
+        for (const MWPhysics::Ragdoll::Part& part : ragdoll->getParts())
+        {
+            const auto found = getNodeMap().find(part.mBone);
+            if (found != getNodeMap().end())
+                mRagdollPose->mLast[part.mBone] = found->second->getMatrix();
+        }
+        mRagdollPose->mRagdoll = std::move(ragdoll);
+        resetActiveGroups();
+    }
+
+    const std::shared_ptr<MWPhysics::Ragdoll>& Animation::getRagdoll() const
+    {
+        static const std::shared_ptr<MWPhysics::Ragdoll> none;
+        return mRagdollPose != nullptr ? mRagdollPose->mRagdoll : none;
+    }
+
+    std::optional<osg::Matrixf> Animation::getBoneWorldTransform(std::string_view bone) const
+    {
+        const auto found = getNodeMap().find(bone);
+        if (found == getNodeMap().end())
+            return std::nullopt;
+        const osg::NodePathList paths = found->second->getParentalNodePaths();
+        if (paths.empty())
+            return std::nullopt;
+        return osg::Matrixf(osg::computeLocalToWorld(paths.front()));
+    }
+
+    osg::ref_ptr<osg::Group> Animation::addGear(osg::Group& parent, float swing)
+    {
+        if (mSkeleton == nullptr || !Settings::game().mGearCollision)
+            return &parent;
+        osg::ref_ptr<SceneUtil::GearHolder> holder = new SceneUtil::GearHolder(mSkeleton, swing);
+        parent.addChild(holder);
+        holder->setShell(mGearShell);
+        std::erase_if(mGear, [](const auto& gear) { return !gear.valid(); });
+        // What came first is closest to the body
+        for (const osg::observer_ptr<SceneUtil::GearHolder>& gear : mGear)
+            if (osg::ref_ptr<SceneUtil::GearHolder> inner; gear.lock(inner))
+                holder->addInner(*inner);
+        mGear.push_back(holder);
+        return holder->getMount();
+    }
+
+    void Animation::setGearShell(std::shared_ptr<const SceneUtil::BodyShell> shell)
+    {
+        mGearShell = std::move(shell);
+        for (const osg::observer_ptr<SceneUtil::GearHolder>& gear : mGear)
+            if (osg::ref_ptr<SceneUtil::GearHolder> holder; gear.lock(holder))
+                holder->setShell(mGearShell);
     }
 
     osg::ref_ptr<RotateController> Animation::addRotateController(std::string_view bone)

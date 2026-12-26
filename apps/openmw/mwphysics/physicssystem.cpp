@@ -12,6 +12,8 @@
 #include <BulletCollision/CollisionShapes/btSphereShape.h>
 #include <BulletCollision/CollisionShapes/btStaticPlaneShape.h>
 
+#include <BulletDynamics/ConstraintSolver/btSequentialImpulseConstraintSolver.h>
+#include <BulletDynamics/Dynamics/btDiscreteDynamicsWorld.h>
 #include <LinearMath/btIDebugDraw.h>
 #include <LinearMath/btQuickprof.h>
 #include <LinearMath/btVector3.h>
@@ -33,6 +35,8 @@
 #include "../mwmechanics/creaturestats.hpp"
 #include "../mwmechanics/movement.hpp"
 
+#include "../mwrender/animation.hpp"
+
 #include "../mwworld/cellstore.hpp"
 #include "../mwworld/esmstore.hpp"
 #include "../mwworld/player.hpp"
@@ -44,15 +48,24 @@
 
 #include "closestnotmerayresultcallback.hpp"
 #include "contacttestresultcallback.hpp"
+#include "dynamics.hpp"
 #include "hasspherecollisioncallback.hpp"
 #include "heightfield.hpp"
 #include "movementsolver.hpp"
 #include "mtphysics.hpp"
 #include "object.hpp"
 #include "projectile.hpp"
+#include "ragdoll.hpp"
 
 namespace
 {
+    std::shared_ptr<MWPhysics::Ragdoll> getRagdoll(const MWWorld::ConstPtr& actor)
+    {
+        const MWBase::World& world = *MWBase::Environment::get().getWorld();
+        const MWRender::Animation* animation = world.getAnimation(actor);
+        return animation != nullptr ? animation->getRagdoll() : nullptr;
+    }
+
     void handleJump(const MWWorld::Ptr& ptr)
     {
         if (!ptr.getClass().isActor())
@@ -103,11 +116,14 @@ namespace MWPhysics
         mResourceSystem->addResourceManager(mShapeManager.get());
 
         mCollisionConfiguration = std::make_unique<btDefaultCollisionConfiguration>();
-        mDispatcher = std::make_unique<btCollisionDispatcher>(mCollisionConfiguration.get());
+        mDispatcher = std::make_unique<DynamicsDispatcher>(mCollisionConfiguration.get());
         mBroadphase = std::make_unique<btDbvtBroadphase>();
 
-        mCollisionWorld
-            = std::make_unique<btCollisionWorld>(mDispatcher.get(), mBroadphase.get(), mCollisionConfiguration.get());
+        mConstraintSolver = std::make_unique<btSequentialImpulseConstraintSolver>();
+
+        mCollisionWorld = std::make_unique<DynamicsWorld>(
+            mDispatcher.get(), mBroadphase.get(), mConstraintSolver.get(), mCollisionConfiguration.get());
+        mDynamics = std::make_unique<Dynamics>(mCollisionWorld.get());
 
         // Don't update AABBs of all objects every frame. Most objects in MW are static, so we don't need this.
         // Should a "static" object ever be moved, we have to update its AABB manually using
@@ -151,6 +167,7 @@ namespace MWPhysics
         if (mWaterCollisionObject)
             mTaskScheduler->removeCollisionObject(mWaterCollisionObject.get());
 
+        mTaskScheduler->runExclusively([&] { mDynamics->clear(); });
         mTaskScheduler->releaseSharedStates();
         mHeightFields.clear();
         mObjects.clear();
@@ -661,6 +678,9 @@ namespace MWPhysics
             if (!physicActor->isActive())
                 continue;
 
+            if (getRagdoll(physicActor->getPtr()) != nullptr)
+                continue;
+
             auto ptr = physicActor->getPtr();
             if (!ptr.getClass().isMobile(ptr))
                 continue;
@@ -729,6 +749,9 @@ namespace MWPhysics
 
         mTimeAccum += dt;
 
+        mTaskScheduler->runExclusively(
+            [&] { mDynamics->step(dt, mWaterEnabled ? std::optional<float>(mWaterHeight) : std::nullopt); });
+
         if (skipSimulation)
             mTaskScheduler->resetSimulation(mActors);
         else
@@ -738,6 +761,22 @@ namespace MWPhysics
             // modifies mTimeAccum
             mTaskScheduler->applyQueuedMovements(mTimeAccum, simulations, statsEpoch, frameNumber, stats);
         }
+    }
+
+    bool PhysicsSystem::followRagdoll(const MWWorld::Ptr& ptr, Actor& actor)
+    {
+        const std::shared_ptr<Ragdoll> ragdoll = getRagdoll(ptr);
+        if (ragdoll == nullptr)
+            return false;
+        const osg::Vec3f hips = ragdoll->getParts().front().mBody->getPosition();
+        const RayCastingResult ground = castRay(hips, hips - osg::Vec3f(0, 0, ragdoll->getHipHeight()), {}, {},
+            CollisionType_World | CollisionType_HeightMap | CollisionType_Door);
+        osg::Vec3f position = hips - osg::Vec3f(0, 0, ragdoll->getHipHeight());
+        if (ground.mHit)
+            position = ground.mHitPos;
+        actor.setOnGround(true);
+        MWBase::Environment::get().getWorld()->moveObject(ptr, position, true, false);
+        return true;
     }
 
     void PhysicsSystem::moveActors()
@@ -754,13 +793,14 @@ namespace MWPhysics
         {
             if (physicActor.get() == player)
                 continue;
-            mActorsPositions.emplace_back(physicActor->getPtr(), physicActor->getSimulationPosition());
+            if (!followRagdoll(physicActor->getPtr(), *physicActor))
+                mActorsPositions.emplace_back(physicActor->getPtr(), physicActor->getSimulationPosition());
         }
 
         for (const auto& [ptr, pos] : mActorsPositions)
             world->moveObject(ptr, pos, false, false);
 
-        if (player != nullptr)
+        if (player != nullptr && !followRagdoll(player->getPtr(), *player))
             world->moveObject(player->getPtr(), player->getSimulationPosition(), false, false);
     }
 

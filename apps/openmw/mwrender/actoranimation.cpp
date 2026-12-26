@@ -73,7 +73,11 @@ namespace MWRender
         if (!parent)
             return nullptr;
 
-        osg::ref_ptr<osg::Node> instance = mResourceSystem->getSceneManager()->getInstance(model, parent);
+        // Held by a node of its own, that moves it out of the body
+        osg::ref_ptr<osg::Group> holder = new osg::Group;
+        parent->addChild(holder);
+        const osg::ref_ptr<osg::Group> mount = addGear(*holder, Settings::game().mGearSwing);
+        osg::ref_ptr<osg::Node> instance = mResourceSystem->getSceneManager()->getInstance(model, mount);
 
         const NodeMap& nodeMap = getNodeMap();
         NodeMap::const_iterator found = nodeMap.find(bonename);
@@ -83,7 +87,7 @@ namespace MWRender
         if (glowColor != nullptr)
             mGlowUpdater = SceneUtil::addEnchantedGlow(instance, mResourceSystem, *glowColor);
 
-        return std::make_unique<PartHolder>(instance, model);
+        return std::make_unique<PartHolder>(holder, model);
     }
 
     osg::ref_ptr<osg::Node> ActorAnimation::attach(

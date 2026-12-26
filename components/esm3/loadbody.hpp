@@ -44,7 +44,10 @@ namespace ESM
         enum Flags
         {
             BPF_Female = 1,
-            BPF_NotPlayable = 2
+            BPF_NotPlayable = 2,
+            // Not in the original game. An armor with such parts is what a limb has become, so clothes go over it
+            BPF_Limb = 4,
+            BPF_Stump = 8, // where a limb ends: clothes close over it
         };
 
         enum MeshType

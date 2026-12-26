@@ -29,6 +29,8 @@ namespace Resource
 }
 
 class btCollisionWorld;
+class btConstraintSolver;
+class btDiscreteDynamicsWorld;
 class btIDebugDraw;
 class btBroadphaseInterface;
 class btDefaultCollisionConfiguration;
@@ -44,6 +46,7 @@ namespace ESMTerrain
 
 namespace MWPhysics
 {
+    class Dynamics;
     class HeightField;
     class Object;
     class Actor;
@@ -296,7 +299,13 @@ namespace MWPhysics
 
         float mPhysicsDt;
 
+        Dynamics& getDynamics() { return *mDynamics; }
+
     private:
+        /// Actors with loose limbs are wherever their limbs fall.
+        /// @return whether that is what moves this one
+        bool followRagdoll(const MWWorld::Ptr& ptr, Actor& actor);
+
         void updateWater();
 
         void prepareSimulation(bool willSimulate, std::vector<Simulation>& simulations);
@@ -304,7 +313,9 @@ namespace MWPhysics
         std::unique_ptr<btBroadphaseInterface> mBroadphase;
         std::unique_ptr<btDefaultCollisionConfiguration> mCollisionConfiguration;
         std::unique_ptr<btCollisionDispatcher> mDispatcher;
-        std::unique_ptr<btCollisionWorld> mCollisionWorld;
+        std::unique_ptr<btConstraintSolver> mConstraintSolver;
+        std::unique_ptr<btDiscreteDynamicsWorld> mCollisionWorld;
+        std::unique_ptr<Dynamics> mDynamics;
         std::unique_ptr<PhysicsTaskScheduler> mTaskScheduler;
 
         std::unique_ptr<Resource::BulletShapeManager> mShapeManager;
